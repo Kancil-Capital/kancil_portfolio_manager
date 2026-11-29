@@ -170,6 +170,42 @@ export interface OHLCVPoint {
   volume: number;
 }
 
+export type OverviewMemberRole = typeof OverviewMemberRole[keyof typeof OverviewMemberRole];
+
+
+export const OverviewMemberRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface OverviewMember {
+  user_id: string;
+  email: string | null;
+  role: OverviewMemberRole;
+}
+
+export interface OverviewTeam {
+  id: string;
+  slug: string;
+  name: string;
+  members: OverviewMember[];
+  tracked: number;
+  added_this_week: number;
+  last_activity: string | null;
+}
+
+export interface OverviewTicker {
+  ticker: string;
+  name: string;
+  teams: string[];
+  snapshot: TickerSnapshot;
+}
+
+export interface Overview {
+  teams: OverviewTeam[];
+  tickers: OverviewTicker[];
+}
+
 export interface PeadFeatures {
   ret_5d_pre?: number | null;
   ret_10d_pre?: number | null;
