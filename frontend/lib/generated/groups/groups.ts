@@ -18,6 +18,7 @@ import type {
 
 import type {
   AddGroupTickerRequest,
+  GroupDashboard,
   GroupTicker,
   HTTPValidationError
 } from '../kancilPortfolioManagerAPI.schemas';
@@ -165,6 +166,73 @@ export const useAddGroupTicker = <TError = HTTPValidationError>(
   const swrFn = getAddGroupTickerMutationFetcher(groupId, requestOptions);
 
   const query = useSWRMutation(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+/**
+ * @summary Get Group Dashboard
+ */
+export type getGroupDashboardResponse200 = {
+  data: GroupDashboard
+  status: 200
+}
+
+export type getGroupDashboardResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getGroupDashboardResponseSuccess = (getGroupDashboardResponse200) & {
+  headers: Headers;
+};
+export type getGroupDashboardResponseError = (getGroupDashboardResponse422) & {
+  headers: Headers;
+};
+
+export type getGroupDashboardResponse = (getGroupDashboardResponseSuccess | getGroupDashboardResponseError)
+
+export const getGetGroupDashboardUrl = (groupId: string,) => {
+
+
+
+
+  return `/api/groups/${groupId}/dashboard`
+}
+
+export const getGroupDashboard = async (groupId: string, options?: RequestInit): Promise<getGroupDashboardResponse> => {
+
+  return fetcher<getGroupDashboardResponse>(getGetGroupDashboardUrl(groupId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+export const getGetGroupDashboardKey = (groupId: string,) => [`/api/groups/${groupId}/dashboard`] as const;
+
+export type GetGroupDashboardQueryResult = NonNullable<Awaited<ReturnType<typeof getGroupDashboard>>>
+
+/**
+ * @summary Get Group Dashboard
+ */
+export const useGetGroupDashboard = <TError = HTTPValidationError>(
+  groupId: string, options?: { swr?:SWRConfiguration<Awaited<ReturnType<typeof getGroupDashboard>>, TError> & { swrKey?: Key, enabled?: boolean }, request?: SecondParameter<typeof fetcher> }
+) => {
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const isEnabled = swrOptions?.enabled !== false && !!(groupId)
+  const swrKey = swrOptions?.swrKey ?? (() => isEnabled ? getGetGroupDashboardKey(groupId) : null);
+  const swrFn = () => getGroupDashboard(groupId, requestOptions)
+
+  const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
 
   return {
     swrKey,

@@ -55,6 +55,32 @@ export interface EarningsHistoryItem {
   beat: boolean;
 }
 
+/**
+ * Shared market data for one ticker, as the group dashboard shows it.
+ */
+export interface TickerSnapshot {
+  price: number | null;
+  change_pct: number | null;
+  sentiment_7d: number | null;
+  next_earnings: string | null;
+  days_to_earnings: number | null;
+}
+
+export interface GroupDashboardTicker {
+  ticker: string;
+  name: string;
+  added_by: string | null;
+  added_by_user_id: string | null;
+  added_at: string;
+  sentiment_ready: boolean;
+  snapshot: TickerSnapshot;
+}
+
+export interface GroupDashboard {
+  tickers: GroupDashboardTicker[];
+  news: ArticleWithTickers[];
+}
+
 export interface GroupTicker {
   ticker: string;
   name: string;

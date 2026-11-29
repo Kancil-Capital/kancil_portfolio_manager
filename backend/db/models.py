@@ -253,3 +253,21 @@ class GroupTicker(BaseModel):
 
 class AddGroupTickerRequest(BaseModel):
     ticker: str
+
+
+class TickerSnapshot(BaseModel):
+    """Shared market data for one ticker, as the group dashboard shows it."""
+    price: float | None
+    change_pct: float | None          # 1-day change, as a fraction (0.0184 = +1.84%)
+    sentiment_7d: float | None        # mean FinBERT score over the last 7 days
+    next_earnings: str | None         # ISO date
+    days_to_earnings: int | None
+
+
+class GroupDashboardTicker(GroupTicker):
+    snapshot: TickerSnapshot
+
+
+class GroupDashboard(BaseModel):
+    tickers: list[GroupDashboardTicker]
+    news: list[ArticleWithTickers]    # latest headlines across the group's tickers

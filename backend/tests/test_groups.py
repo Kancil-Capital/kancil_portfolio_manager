@@ -173,3 +173,120 @@ def test_user_client_needs_the_publishable_key(monkeypatch):
     monkeypatch.setattr(settings, "supabase_publishable_key", "")
     with pytest.raises(RuntimeError, match="SUPABASE_PUBLISHABLE_KEY"):
         db.user_client("token")
+
+
+# ── Dashboard ──────────────────────────────────────────────────────────────────
+# Prices and earnings dates come from yfinance (external), so those are
+# replaced. Sentiment and news are read from the seeded database.
+
+class FakeYfinance:
+    """Prices and earnings dates; records the calls."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.broken = False
+
+    def price_df(self, ticker, period="5d"):
+        import pandas as pd
+        self.calls.append(("price", ticker))
+        if self.broken:
+            raise RuntimeError("yfinance down")
+        return pd.DataFrame({"close": [100.0, 102.0]})
+
+    def earnings(self, tickers, days_ahead=90):
+        self.calls.append(("earnings", tickers[0]))
+        return [{"ticker": tickers[0], "earnings_date": "2026-12-05", "days_to_earnings": 6}]
+
+
+@pytest.fixture
+def yfinance(monkeypatch) -> FakeYfinance:
+    import services.market_service as market_service
+    fake = FakeYfinance()
+    groups.clear_snapshot_cache()
+    monkeypatch.setattr(market_service, "get_raw_price_df", fake.price_df)
+    monkeypatch.setattr(market_service, "get_upcoming_earnings", fake.earnings)
+    yield fake
+    groups.clear_snapshot_cache()
+
+
+def _dashboard(name: str, group: str = ALPHA_ID):
+    return _call("GET", f"/api/groups/{group}/dashboard", name)
+
+
+@pytest.mark.parametrize("name, code", [
+    ("pm", 200), ("analyst", 200), ("cio", 200),
+    ("analyst2", 403), ("admin", 403), ("viewer", 403),
+])
+def test_dashboard_access(yfinance, name, code):
+    assert _dashboard(name).status_code == code
+
+
+def test_dashboard_rows_carry_market_data(yfinance):
+    import services.sentiment_service as sentiment_service
+    body = _dashboard("analyst").json()
+    rows = {t["ticker"]: t for t in body["tickers"]}
+    assert rows.keys() == {"NVDA", "ASML"}
+    nvda = rows["NVDA"]
+    assert nvda["added_by"] == "analyst@kancil.test"
+    assert nvda["snapshot"] == {
+        "price": 102.0, "change_pct": 0.02,
+        # straight from the seeded sentiments table
+        "sentiment_7d": sentiment_service.get_latest_sentiment_score("NVDA", days=7),
+        "next_earnings": "2026-12-05", "days_to_earnings": 6,
+    }
+
+
+def test_dashboard_news_is_the_teams_newest_first_without_duplicates(yfinance):
+    news = _dashboard("pm").json()["news"]
+    assert news, "seed.sql has recent articles on NVDA and ASML"
+    ids = [a["id"] for a in news]
+    assert len(ids) == len(set(ids))
+    stamps = [a["timestamp"] for a in news]
+    assert stamps == sorted(stamps, reverse=True)
+    assert all({"NVDA", "ASML"} & set(a["tickers"]) for a in news)
+
+
+def test_dashboard_reads_the_list_as_the_caller(yfinance, monkeypatch):
+    tokens = []
+    real = db.list_group_tickers
+
+    def spy(access_token, group_id):
+        tokens.append(access_token)
+        return real(access_token, group_id)
+
+    monkeypatch.setattr(db, "list_group_tickers", spy)
+    assert _dashboard("analyst").status_code == 200
+    assert tokens == [token_for("analyst")]
+
+
+def test_snapshots_are_shared_across_groups_and_cached(yfinance):
+    _dashboard("analyst")                      # Alpha: NVDA, ASML
+    _dashboard("analyst2", BETA_ID)            # Beta: NVDA again, AAPL
+    _dashboard("analyst")
+    prices = sorted(t for kind, t in yfinance.calls if kind == "price")
+    assert prices == ["AAPL", "ASML", "NVDA"]
+
+
+def test_snapshot_cache_expires(yfinance, monkeypatch):
+    now = [5000.0]
+    monkeypatch.setattr(groups.time, "monotonic", lambda: now[0])
+    _dashboard("analyst")
+    now[0] += groups.SNAPSHOT_TTL_SECONDS + 1
+    _dashboard("analyst")
+    assert sorted(t for kind, t in yfinance.calls if kind == "price") == [
+        "ASML", "ASML", "NVDA", "NVDA"]
+
+
+def test_a_failed_lookup_leaves_its_fields_empty(yfinance):
+    yfinance.broken = True
+    r = _dashboard("analyst")
+    assert r.status_code == 200
+    for row in r.json()["tickers"]:
+        assert row["snapshot"]["price"] is None and row["snapshot"]["change_pct"] is None
+        assert row["snapshot"]["next_earnings"] == "2026-12-05"   # other lookups still ran
+
+
+def test_an_empty_list_makes_no_market_calls(yfinance):
+    db.get_client().table("group_tickers").delete().eq("group_id", ALPHA_ID).execute()
+    assert _dashboard("analyst").json() == {"tickers": [], "news": []}
+    assert yfinance.calls == []
