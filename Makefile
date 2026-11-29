@@ -42,8 +42,9 @@ lint: ## Lint backend (ruff) and frontend (eslint)
 	cd $(BACKEND_DIR) && uv run ruff check .
 	cd $(FRONTEND_DIR) && bun run lint
 
-test: db-start ## Run backend tests (pytest) against local Supabase
+test: db-start ## Run backend tests (pytest, against local Supabase) and frontend unit tests (bun test)
 	cd $(BACKEND_DIR) && uv run pytest
+	cd $(FRONTEND_DIR) && bun test
 
 check: lint test ## Lint + backend tests + type-check + production build, before pushing
 	cd $(FRONTEND_DIR) && bunx tsc --noEmit && bun run build

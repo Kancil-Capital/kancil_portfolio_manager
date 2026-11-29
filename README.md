@@ -92,7 +92,7 @@ cd ..
 | `make install` | Update dependencies after pulling |
 | `make generate` | Regenerate frontend API types after backend changes |
 | `make lint` / `make check` | Lint / lint + backend tests + type-check + build before pushing |
-| `make test` / `make db-test` | Backend tests (pytest) / database tests (pgTAP), both against local Supabase (started if needed) |
+| `make test` / `make db-test` | Backend tests (pytest) and frontend unit tests (`bun test`) / database tests (pgTAP); the database ones run against local Supabase (started if needed) |
 | `make db-reset` | Rebuild the local database (after switching branches) |
 | `make db-diff name=…` | Turn local schema changes into a migration |
 | `make db-env` / `make use-prod` | Use the local / production database |
