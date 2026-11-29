@@ -32,7 +32,7 @@ select is(
           as p(priv)
     where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
       and has_table_privilege('authenticated', c.oid, p.priv)),
-  'eps_cache:SELECT,tracked_tickers:SELECT',
+  'eps_cache:SELECT,group_tickers:SELECT,tracked_tickers:SELECT',
   'authenticated can only SELECT, and only tables with a read policy'
 );
 
