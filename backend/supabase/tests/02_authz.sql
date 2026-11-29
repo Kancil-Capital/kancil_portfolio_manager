@@ -96,21 +96,20 @@ select ok(not authz.has_permission('research.read'), 'no logged-in user: no perm
 -- ── Group scoping (has_group_permission) ───────────────────────────────────────
 
 select pg_temp.login('pm');
-select ok(authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.manage'),
-  'PM of Alpha manages the Alpha watchlist');
-select ok(authz.has_group_permission(pg_temp.id('alpha'), 'group.members.manage'),
-  'PM of Alpha manages Alpha members');
+select ok(authz.has_group_permission(pg_temp.id('alpha'), 'group.read')
+          and authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.edit'),
+  'PM of Alpha reads Alpha and edits its watchlist');
 select ok(not authz.has_group_permission(pg_temp.id('beta'), 'group.read'),
   'PM of Alpha cannot read Beta');
 
 select pg_temp.login('analyst');
 select ok(authz.has_group_permission(pg_temp.id('alpha'), 'group.read')
-          and authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.add'),
-  'Alpha analyst reads Alpha and adds to its watchlist');
-select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.manage'),
-  'Alpha analyst cannot manage the Alpha watchlist');
+          and authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.edit'),
+  'Alpha analyst reads Alpha and edits its watchlist');
 select ok(not authz.has_group_permission(pg_temp.id('beta'), 'group.read'),
   'Alpha analyst cannot read Beta');
+select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.members.manage'),
+  'Alpha analyst has no permission outside the matrix');
 
 select pg_temp.login('analyst2');
 select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.read'),
@@ -120,14 +119,21 @@ select pg_temp.login('cio');
 select ok(authz.has_group_permission(pg_temp.id('alpha'), 'group.read')
           and authz.has_group_permission(pg_temp.id('beta'), 'group.read'),
   'CIO reads every group');
-select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.add'),
-  'CIO cannot write to a group they are not in');
+select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.edit'),
+  'CIO cannot write to a group they are not in (View-as is read-only)');
 
 select pg_temp.login('admin');
 select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.read'),
   'admin (CTO) cannot read a group they are not in');
 
 reset role;
+
+-- PM (Lead Analyst) and analyst differ only in title
+select set_eq(
+  $$ select permission from authz.group_role_permissions where role = 'pm' $$,
+  $$ select permission from authz.group_role_permissions where role = 'analyst' $$,
+  'pm and analyst have exactly the same group permissions'
+);
 
 -- ── get_principal ──────────────────────────────────────────────────────────────
 
@@ -138,8 +144,7 @@ select is(
     'permissions', jsonb_build_array('research.read', 'tickers.create'),
     'groups', jsonb_build_array(jsonb_build_object(
       'id', pg_temp.id('alpha'), 'slug', 'alpha', 'name', 'Alpha', 'role', 'pm',
-      'permissions', jsonb_build_array('group.dashboard', 'group.members.manage', 'group.read',
-                                       'group.watchlist.add', 'group.watchlist.manage')))),
+      'permissions', jsonb_build_array('group.read', 'group.watchlist.edit')))),
   'get_principal returns the PM''s role, permissions and groups'
 );
 
@@ -181,18 +186,24 @@ select throws_ok($$ select public.authz_set_membership(pg_temp.id('admin'), pg_t
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('beta'), pg_temp.id('cio'), 'pm') $$,
   '42501', null, 'cio cannot add themselves to a group');
 
-select lives_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'analyst') $$,
-  'PM adds an analyst to their own group');
-select lives_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('viewer'), null) $$,
-  'PM removes an analyst from their own group');
-select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'pm') $$,
+select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'analyst') $$,
+  '42501', 'Changing group members needs the groups.manage permission',
+  'PM cannot add an analyst, even to their own group');
+select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('analyst'), null) $$,
+  '42501', null, 'PM cannot remove an analyst from their own group');
+select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('analyst'), 'pm') $$,
   '42501', null, 'PM cannot make someone a PM');
-select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('beta'), pg_temp.id('viewer'), 'analyst') $$,
-  '42501', null, 'PM cannot manage another group');
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('pm'), null) $$,
   '42501', null, 'PM cannot remove themselves');
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('analyst'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'analyst') $$,
   '42501', null, 'an analyst cannot manage members');
+select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), '00000000-0000-0000-0000-000000000000', pg_temp.id('viewer'), 'analyst') $$,
+  '42501', null, 'without groups.manage an unknown group is refused, not reported as missing');
+
+select lives_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'analyst') $$,
+  'cio adds an analyst to a group');
+select lives_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('alpha'), pg_temp.id('viewer'), null) $$,
+  'cio removes an analyst from a group');
 
 select lives_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('beta'), pg_temp.id('pm'), 'pm') $$,
   'cio can assign a PM to a group');

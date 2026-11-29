@@ -7,8 +7,10 @@
 --   member    investment team (PMs, analysts); what they see comes from groups
 --   readonly  default for new accounts: research only
 -- Group role, per membership (authz.group_members):
---   pm        runs the group: watchlist, dashboard, and its analysts
---   analyst   reads the group and adds to its watchlist
+--   pm        Lead Analyst
+--   analyst   Analyst
+--   Both have the same permissions: they read the group and edit its
+--   watchlist. The two roles only record who leads the group.
 --
 -- Anti-escalation rules (each has a test in supabase/tests/02_authz.sql):
 --   1. Clients never touch authz data: the schema isn't exposed through the
@@ -22,8 +24,8 @@
 --   6. Every role, membership and group change is written to the audit log,
 --      which is append-only.
 --   7. New accounts start as readonly.
---   8. PMs manage only their own group's analysts. Only users with
---      groups.manage (admin, cio) create groups or assign PMs.
+--   8. Only users with groups.manage (admin, cio) create groups or change
+--      any membership, PMs included.
 
 -- ── Schema ─────────────────────────────────────────────────────────────────────
 -- Not in config.toml [api] schemas, so PostgREST doesn't serve it.
@@ -360,8 +362,6 @@ returns void
 language plpgsql security definer
 set search_path = ''
 as $$
-declare
-  v_current authz.group_role;
 begin
   if p_actor is null or p_group is null or p_target is null then
     raise exception 'actor, group and target are required' using errcode = '22004';
@@ -369,22 +369,11 @@ begin
   if p_actor = p_target then
     raise exception 'You cannot change your own group membership' using errcode = '42501';
   end if;
+  if not authz.user_has_permission(p_actor, 'groups.manage') then
+    raise exception 'Changing group members needs the groups.manage permission' using errcode = '42501';
+  end if;
   if not exists (select 1 from authz.groups g where g.id = p_group) then
     raise exception 'Group not found' using errcode = 'P0002';
-  end if;
-
-  select gm.role into v_current
-    from authz.group_members gm where gm.group_id = p_group and gm.user_id = p_target;
-
-  if authz.user_has_permission(p_actor, 'groups.manage') then
-    null;  -- admin and cio manage any membership
-  elsif authz.user_has_group_permission(p_actor, p_group, 'group.members.manage') then
-    -- A PM manages their own group's analysts, nothing else
-    if p_role = 'pm' or v_current = 'pm' then
-      raise exception 'Only users with groups.manage can assign or change a PM' using errcode = '42501';
-    end if;
-  else
-    raise exception 'You cannot manage this group''s members' using errcode = '42501';
   end if;
 
   perform set_config('authz.actor', p_actor::text, true);
@@ -447,11 +436,8 @@ insert into authz.permissions (key, scope, description) values
   ('groups.read_all',        'global', 'Read every group''s content'),
   ('dashboard.firm',         'global', 'Open the firm-wide dashboard'),
   ('audit.read',             'global', 'Read the access-control audit log'),
-  ('group.read',             'group',  'Read the group''s content'),
-  ('group.watchlist.add',    'group',  'Add tickers to the group''s watchlist'),
-  ('group.watchlist.manage', 'group',  'Remove tickers from the watchlist and mark them held'),
-  ('group.dashboard',        'group',  'Open the group dashboard'),
-  ('group.members.manage',   'group',  'Add and remove the group''s analysts');
+  ('group.read',             'group',  'Open the group dashboard and read its content'),
+  ('group.watchlist.edit',   'group',  'Add, remove and update tickers on the group''s watchlist');
 
 insert into authz.role_permissions (role, permission)
 select 'admin'::authz.app_role, unnest(array[
@@ -468,11 +454,9 @@ union all
 select 'readonly', unnest(array['research.read']);
 
 insert into authz.group_role_permissions (role, permission)
-select 'pm'::authz.group_role, unnest(array[
-  'group.read', 'group.watchlist.add', 'group.watchlist.manage', 'group.dashboard',
-  'group.members.manage'])
-union all
-select 'analyst', unnest(array['group.read', 'group.watchlist.add']);
+select r.role, p.permission
+  from unnest(array['pm', 'analyst']::authz.group_role[]) as r(role)
+ cross join unnest(array['group.read', 'group.watchlist.edit']) as p(permission);
 
 -- ── Backfill existing accounts ─────────────────────────────────────────────────
 -- The existing app_metadata.role = 'admin' account is the CTO's. Everyone else
