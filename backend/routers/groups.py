@@ -1,6 +1,7 @@
 """
 routers/groups.py
 GET    /api/groups/{group_id}/tickers            — the group's watchlist
+GET    /api/groups/{group_id}/dashboard          — the watchlist with market data and news
 POST   /api/groups/{group_id}/tickers            — add a ticker (tracks it first if new)
 DELETE /api/groups/{group_id}/tickers/{ticker}   — remove it from this group only
 
@@ -15,14 +16,26 @@ For groups.read_all, an unknown group id is just an empty list.
 
 import logging
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 import db.supabase as db
+import services.market_service as market_service
+import services.sentiment_service as sentiment_service
 from core.auth import get_bearer_token
 from core.authz import Principal, require_group_permission
-from db.models import AddGroupTickerRequest, GroupTicker
+from db.models import (
+    AddGroupTickerRequest,
+    ArticleWithTickers,
+    GroupDashboard,
+    GroupDashboardTicker,
+    GroupTicker,
+    TickerSnapshot,
+)
 from routers.research import _get_or_create_ticker
 
 log = logging.getLogger(__name__)
@@ -62,6 +75,110 @@ def list_group_tickers(
     token: str = Depends(get_bearer_token),
 ) -> list[GroupTicker]:
     return [_to_model(r) for r in db.list_group_tickers(token, str(group_id))]
+
+
+# ── Dashboard ──────────────────────────────────────────────────────────────────
+# Market data is shared, so snapshots are cached per ticker (not per group) for
+# SNAPSHOT_TTL_SECONDS, in this process's memory like the other caches. Only
+# yfinance and the sentiment table are read: no PEAD/EPS, so no Alpha Vantage
+# calls on page load.
+
+SNAPSHOT_TTL_SECONDS = 15 * 60
+NEWS_PER_TICKER = 5
+NEWS_LIMIT = 12
+
+_snapshots: dict[str, tuple[float, TickerSnapshot]] = {}
+_snapshots_lock = threading.Lock()
+
+
+def _build_snapshot(ticker: str) -> TickerSnapshot:
+    price = change = sentiment = None
+    next_earnings = days_to = None
+    try:
+        df = market_service.get_raw_price_df(ticker, period="5d")
+        if df is not None and len(df):
+            price = float(df["close"].iloc[-1])
+            if len(df) >= 2 and float(df["close"].iloc[-2]):
+                change = price / float(df["close"].iloc[-2]) - 1
+    except Exception:
+        log.warning("Price lookup failed for %s", ticker, exc_info=True)
+    try:
+        sentiment = sentiment_service.get_latest_sentiment_score(ticker, days=7)
+    except Exception:
+        log.warning("Sentiment lookup failed for %s", ticker, exc_info=True)
+    try:
+        events = market_service.get_upcoming_earnings([ticker], days_ahead=180)
+        if events:
+            next_earnings, days_to = events[0]["earnings_date"], events[0]["days_to_earnings"]
+    except Exception:
+        log.warning("Earnings lookup failed for %s", ticker, exc_info=True)
+    return TickerSnapshot(
+        price=round(price, 4) if price is not None else None,
+        change_pct=round(change, 6) if change is not None else None,
+        sentiment_7d=sentiment,
+        next_earnings=next_earnings,
+        days_to_earnings=days_to,
+    )
+
+
+def get_snapshot(ticker: str) -> TickerSnapshot:
+    now = time.monotonic()
+    with _snapshots_lock:
+        hit = _snapshots.get(ticker)
+        if hit and hit[0] > now:
+            return hit[1]
+    snap = _build_snapshot(ticker)
+    with _snapshots_lock:
+        _snapshots[ticker] = (time.monotonic() + SNAPSHOT_TTL_SECONDS, snap)
+    return snap
+
+
+def clear_snapshot_cache() -> None:
+    with _snapshots_lock:
+        _snapshots.clear()
+
+
+def _latest_news(tickers: list[str]) -> list[ArticleWithTickers]:
+    seen: dict[str, dict] = {}
+    for ticker in tickers:
+        try:
+            rows, _ = db.get_articles_paginated(ticker=ticker, limit=NEWS_PER_TICKER)
+        except Exception:
+            log.warning("News lookup failed for %s", ticker, exc_info=True)
+            continue
+        for row in rows:
+            seen.setdefault(row["id"], row)
+    rows = sorted(seen.values(), key=lambda r: str(r["timestamp"]), reverse=True)[:NEWS_LIMIT]
+    return [
+        ArticleWithTickers(
+            id=r["id"], title=r["title"], url=r["url"], source=r["source"],
+            timestamp=str(r["timestamp"]), sentiment=round(float(r["sentiment"]), 4),
+            confidence=round(float(r["confidence"]), 4), tickers=r.get("tickers", []),
+            affected=r.get("affected"),
+        )
+        for r in rows
+    ]
+
+
+@router.get(
+    "/{group_id}/dashboard", response_model=GroupDashboard, operation_id="getGroupDashboard"
+)
+def get_group_dashboard(
+    group_id: UUID,
+    _: Principal = Depends(require_group_permission("group.read")),
+    token: str = Depends(get_bearer_token),
+) -> GroupDashboard:
+    rows = db.list_group_tickers(token, str(group_id))  # as the user: RLS applies
+    tickers = [r["ticker"] for r in rows]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        snapshots = dict(zip(tickers, pool.map(get_snapshot, tickers)))
+    return GroupDashboard(
+        tickers=[
+            GroupDashboardTicker(**_to_model(r).model_dump(), snapshot=snapshots[r["ticker"]])
+            for r in rows
+        ],
+        news=_latest_news(tickers),
+    )
 
 
 @router.post(
