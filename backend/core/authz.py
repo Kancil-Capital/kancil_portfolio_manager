@@ -151,12 +151,17 @@ def load_principal(claims: dict) -> Principal:
     if not user_id:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     try:
-        return _parse_principal(_fetch(str(user_id)), claims.get("email"))
+        data = _fetch(str(user_id))
+        principal = _parse_principal(data, claims.get("email"))
     except Exception:
         # A failed lookup isn't cached, and never falls back to a default role
         invalidate_principal(user_id)
         log.exception("Could not load the principal for user %s", user_id)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not check your permissions")
+    # A disabled account's token may not have expired yet; refuse it anyway
+    if data.get("disabled"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is disabled")
+    return principal
 
 
 # ── Dependencies ───────────────────────────────────────────────────────────────

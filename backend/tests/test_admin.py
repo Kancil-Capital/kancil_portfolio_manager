@@ -1,0 +1,302 @@
+"""
+routers/admin.py: the admin console API (issue #8), against local Supabase.
+
+The rules themselves (no self-edits, no granting admin/cio, PMs can't manage
+members, everything audited) are enforced and tested in the database
+(supabase/tests/02_authz.sql, 05_admin_console.sql). Here: who may call what,
+the invite defaults, how database refusals map to HTTP, and cache invalidation.
+
+Every test changes real accounts and teams; restore_accounts puts them back.
+"""
+
+import pytest
+from postgrest.exceptions import APIError
+
+import db.supabase as db
+from routers import admin, me
+from tests.helpers import ALPHA_ID, auth_header, client_for, token_for
+from tests.helpers import SEEDED_IDS as UID
+
+RESTORER = UID["cio"]   # undoes each test's changes through the same authz functions
+
+
+def state():
+    """Every account (role, disabled, teams) and every team, comparable."""
+    users = sorted(
+        (u["user_id"], u["email"], u["role"], u["disabled"],
+         tuple(sorted((g["id"], g["role"]) for g in u["groups"])))
+        for u in db.list_users())
+    groups = sorted((g["id"], g["slug"], g["name"]) for g in db.list_groups())
+    return users, groups
+
+
+@pytest.fixture(autouse=True)
+def restore_accounts():
+    users = {u["user_id"]: u for u in db.list_users()}
+    groups = {g["id"]: g for g in db.list_groups()}
+    yield
+    auth = db.get_client().auth.admin
+    for uid in {u["user_id"] for u in db.list_users()} - users.keys():
+        auth.delete_user(uid)                                  # invited by the test
+    for g in db.list_groups():
+        if g["id"] not in groups:                              # created by the test
+            for m in g["members"]:
+                db.set_membership(RESTORER, g["id"], m["user_id"], None)
+            db.delete_group(RESTORER, g["id"])
+        elif g["name"] != groups[g["id"]]["name"]:
+            db.rename_group(RESTORER, g["id"], groups[g["id"]]["name"])
+    now = {u["user_id"]: u for u in db.list_users()}
+    for uid, before in users.items():
+        after = now[uid]
+        if after["disabled"] != before["disabled"]:
+            db.set_banned(uid, before["disabled"])
+        if after["role"] != before["role"]:
+            db.set_role(RESTORER, uid, before["role"])
+        was = {g["id"]: g["role"] for g in before["groups"]}
+        is_ = {g["id"]: g["role"] for g in after["groups"]}
+        for gid in was.keys() | is_.keys():
+            if was.get(gid) != is_.get(gid):
+                db.set_membership(RESTORER, gid, uid, was.get(gid))
+
+
+def _call(method, path, name, **kw):
+    return client_for(admin.router).request(method, f"/api/admin{path}",
+                                            headers=auth_header(token_for(name)), **kw)
+
+
+def _me(name: str, token: str | None = None):
+    return client_for(me.router).get("/api/me", headers=auth_header(token or token_for(name)))
+
+
+def _user(email: str) -> dict | None:
+    return next((u for u in db.list_users() if u["email"] == email), None)
+
+
+def _group(slug: str) -> dict | None:
+    return next((g for g in db.list_groups() if g["slug"] == slug), None)
+
+
+# ── Who may call what ──────────────────────────────────────────────────────────
+
+ENDPOINTS = [
+    ("GET", "/users", None),
+    ("POST", "/users", {"email": "new@kancil.test"}),
+    ("PATCH", f"/users/{UID['viewer']}/role", {"role": "member"}),
+    ("POST", f"/users/{UID['viewer']}/disable", None),
+    ("POST", f"/users/{UID['viewer']}/enable", None),
+    ("GET", "/groups", None),
+    ("POST", "/groups", {"slug": "gamma", "name": "Gamma"}),
+    ("PATCH", f"/groups/{ALPHA_ID}", {"name": "Alpha Fund"}),
+    ("DELETE", f"/groups/{ALPHA_ID}", None),
+    ("PUT", f"/groups/{ALPHA_ID}/members/{UID['analyst2']}", {"role": "analyst"}),
+    ("DELETE", f"/groups/{ALPHA_ID}/members/{UID['analyst']}", None),
+    ("GET", "/audit", None),
+]
+
+
+@pytest.mark.parametrize("method, path, body", ENDPOINTS)
+@pytest.mark.parametrize("name", ["pm", "analyst", "analyst2", "viewer"])
+def test_non_admins_get_403_and_change_nothing(method, path, body, name):
+    before = state()
+    r = _call(method, path, name, json=body)
+    assert r.status_code == 403
+    assert r.json()["detail"].startswith("Missing permission:")
+    assert state() == before
+
+
+def test_without_a_token_is_401():
+    assert client_for(admin.router).get("/api/admin/users").status_code == 401
+
+
+# ── Users ──────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name", ["admin", "cio"])
+def test_list_users(name):
+    r = _call("GET", "/users", name)
+    assert r.status_code == 200
+    users = {u["email"]: u for u in r.json()}
+    assert {f"{n}@kancil.test" for n in UID} <= users.keys()
+    analyst = users["analyst@kancil.test"]
+    assert (analyst["role"], analyst["disabled"]) == ("member", False)
+    assert [(g["slug"], g["role"]) for g in analyst["groups"]] == [("alpha", "analyst")]
+
+
+@pytest.mark.parametrize("name", ["admin", "cio"])
+def test_invite_defaults_to_analyst(name):
+    r = _call("POST", "/users", name, json={"email": " New@Kancil.test "})
+    assert r.status_code == 201
+    new = _user("new@kancil.test")
+    assert r.json() == {"user_id": new["user_id"]}
+    assert (new["role"], new["invited"], new["groups"]) == ("member", True, [])
+    entry = next(e for e in db.list_audit(limit=10) if e["action"] == "users.invite")
+    assert entry["actor_email"] == f"{name}@kancil.test"
+    assert entry["target_email"] == "new@kancil.test"
+
+
+def test_invite_into_a_team_as_analyst():
+    assert _call("POST", "/users", "cio",
+                 json={"email": "a@kancil.test", "group_id": ALPHA_ID}).status_code == 201
+    assert [(g["id"], g["role"]) for g in _user("a@kancil.test")["groups"]] == [
+        (ALPHA_ID, "analyst")]
+
+
+def test_invite_as_viewer_keeps_the_readonly_default():
+    _call("POST", "/users", "admin", json={"email": "v@kancil.test", "role": "readonly"})
+    assert _user("v@kancil.test")["role"] == "readonly"
+
+
+@pytest.mark.parametrize("body", [
+    {"email": "not-an-email"},
+    {"email": "a@kancil.test", "role": "cio"},
+    {"email": "a@kancil.test", "role": "admin"},
+])
+def test_invite_rejects_bad_input_and_admin_roles(body):
+    before = state()
+    assert _call("POST", "/users", "admin", json=body).status_code == 422
+    assert state() == before
+
+
+def test_invite_an_existing_email_is_409():
+    r = _call("POST", "/users", "admin", json={"email": "analyst@kancil.test"})
+    assert r.status_code == 409
+    assert r.json() == {"detail": "analyst@kancil.test already has an account"}
+
+
+def test_invite_into_a_team_needs_groups_manage(monkeypatch):
+    # admin and cio both have groups.manage, so the lookup is replaced to check
+    # the endpoint doesn't rely on that
+    inviter = {**db.get_principal(UID["admin"]), "permissions": ["research.read", "users.invite"]}
+    monkeypatch.setattr(db, "get_principal", lambda _uid: inviter)
+    r = _call("POST", "/users", "admin", json={"email": "a@kancil.test", "group_id": ALPHA_ID})
+    assert r.status_code == 403
+    assert _user("a@kancil.test") is None
+
+
+def test_set_role_takes_effect_immediately():
+    assert _me("viewer").json()["role"] == "readonly"           # now cached
+    r = _call("PATCH", f"/users/{UID['viewer']}/role", "admin", json={"role": "member"})
+    assert r.status_code == 204
+    assert _me("viewer").json()["role"] == "member"             # cache was dropped
+
+
+@pytest.mark.parametrize("name", ["admin", "cio"])
+def test_a_database_refusal_becomes_403_with_its_message(name):
+    # The router lets this through; authz_set_role refuses it
+    r = _call("PATCH", f"/users/{UID[name]}/role", name, json={"role": "member"})
+    assert (r.status_code, r.json()) == (403, {"detail": "You cannot change your own role"})
+
+
+def test_set_role_cannot_ask_for_admin_or_cio():
+    before = state()
+    for role in ("admin", "cio"):
+        r = _call("PATCH", f"/users/{UID['viewer']}/role", "admin", json={"role": role})
+        assert r.status_code == 422
+    assert state() == before
+
+
+def test_disable_shuts_out_an_existing_session_and_enable_restores_it():
+    token = token_for("viewer")
+    assert _me("viewer", token).status_code == 200              # now cached
+    assert _call("POST", f"/users/{UID['viewer']}/disable", "admin").status_code == 204
+    r = _me("viewer", token)                                    # same token, cache dropped
+    assert (r.status_code, r.json()) == (403, {"detail": "This account is disabled"})
+    assert _user("viewer@kancil.test")["disabled"] is True
+    entry = db.list_audit(limit=1)[0]
+    assert (entry["action"], entry["target_email"]) == ("users.disable", "viewer@kancil.test")
+
+    assert _call("POST", f"/users/{UID['viewer']}/enable", "cio").status_code == 204
+    assert _me("viewer", token).status_code == 200
+
+
+def test_cannot_disable_yourself():
+    r = _call("POST", f"/users/{UID['admin']}/disable", "admin")
+    assert r.status_code == 403
+    assert _user("admin@kancil.test")["disabled"] is False
+
+
+@pytest.mark.parametrize("target", ["admin", "cio"])
+def test_cannot_disable_admin_or_cio_from_the_app(target):
+    actor = "cio" if target == "admin" else "admin"
+    r = _call("POST", f"/users/{UID[target]}/disable", actor)
+    assert r.status_code == 403
+    assert "direct database session" in r.json()["detail"]
+    assert _user(f"{target}@kancil.test")["disabled"] is False
+
+
+# ── Teams ──────────────────────────────────────────────────────────────────────
+
+def test_list_groups():
+    groups = {g["slug"]: g for g in _call("GET", "/groups", "admin").json()}
+    assert sorted((m["email"], m["role"]) for m in groups["alpha"]["members"]) == [
+        ("analyst@kancil.test", "analyst"), ("pm@kancil.test", "pm")]
+
+
+@pytest.mark.parametrize("name", ["admin", "cio"])
+def test_create_rename_and_delete_a_team(name):
+    r = _call("POST", "/groups", name, json={"slug": "gamma", "name": " Gamma "})
+    assert r.status_code == 201
+    assert r.json()["name"] == "Gamma"
+    gamma = _group("gamma")["id"]
+    assert _call("PATCH", f"/groups/{gamma}", name, json={"name": "Gamma Fund"}).status_code == 204
+    assert _group("gamma")["name"] == "Gamma Fund"
+    assert _call("DELETE", f"/groups/{gamma}", name).status_code == 204
+    assert _group("gamma") is None
+
+
+@pytest.mark.parametrize("body", [{"slug": "Bad Slug", "name": "x"}, {"slug": "ok", "name": ""}])
+def test_create_group_validates(body):
+    assert _call("POST", "/groups", "admin", json=body).status_code == 422
+
+
+@pytest.mark.parametrize("method, path, body, status, detail", [
+    ("POST", "/groups", {"slug": "alpha", "name": "Alpha 2"},
+     409, "A team with that short name already exists"),
+    ("DELETE", f"/groups/{ALPHA_ID}", None,
+     409, "Remove the group's members and tickers before deleting it"),
+    ("PATCH", "/groups/c3c3c3c3-0000-0000-0000-000000000003", {"name": "X"},
+     404, "Group not found"),
+])
+def test_group_refusals_map_to_http(method, path, body, status, detail):
+    r = _call(method, path, "admin", json=body)
+    assert (r.status_code, r.json()["detail"]) == (status, detail)
+
+
+def test_set_and_remove_members_take_effect_immediately():
+    assert _me("analyst2").json()["groups"][0]["slug"] == "beta"    # now cached
+    path = f"/groups/{ALPHA_ID}/members/{UID['analyst2']}"
+    assert _call("PUT", path, "cio", json={"role": "pm"}).status_code in (200, 204)
+    assert {(g["slug"], g["role"]) for g in _me("analyst2").json()["groups"]} == {
+        ("alpha", "pm"), ("beta", "analyst")}
+    assert _call("DELETE", path, "cio").status_code in (200, 204)
+    assert [g["slug"] for g in _me("analyst2").json()["groups"]] == ["beta"]
+
+
+def test_member_role_must_be_pm_or_analyst():
+    path = f"/groups/{ALPHA_ID}/members/{UID['analyst2']}"
+    assert _call("PUT", path, "admin", json={"role": "owner"}).status_code == 422
+
+
+# ── Audit ──────────────────────────────────────────────────────────────────────
+
+def test_list_audit_pages():
+    _call("PATCH", f"/users/{UID['viewer']}/role", "admin", json={"role": "member"})
+    first = _call("GET", "/audit?limit=1", "cio").json()
+    assert len(first) == 1
+    assert first[0]["action"] == "user_roles.update"
+    assert first[0]["target_email"] == "viewer@kancil.test"
+    older = _call("GET", f"/audit?limit=5&before={first[0]['id']}", "cio").json()
+    assert older and all(e["id"] < first[0]["id"] for e in older)
+
+
+@pytest.mark.parametrize("query", ["?limit=0", "?limit=501", "?before=0"])
+def test_list_audit_bounds(query):
+    assert _call("GET", f"/audit{query}", "admin").status_code == 422
+
+
+def test_an_unexpected_database_error_is_not_hidden(monkeypatch):
+    # A working database doesn't fail like this, so the call is replaced
+    def broken(*_):
+        raise APIError({"code": "XX000", "message": "internal", "hint": None, "details": None})
+    monkeypatch.setattr(db, "set_role", broken)
+    with pytest.raises(APIError):
+        _call("PATCH", f"/users/{UID['viewer']}/role", "admin", json={"role": "member"})
