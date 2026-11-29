@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     alpha_vantage_api_key: str = ""
 
     cors_origins: list[str] = ["http://localhost:3000"]
+    # The frontend's public URL; invite emails link to {app_url}/set-password
+    app_url: str = "http://localhost:3000"
 
     # Path to trained XGBoost model (relative to backend/ dir)
     pead_model_path: str = "../models/pead_model.joblib"
