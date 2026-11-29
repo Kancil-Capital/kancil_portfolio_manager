@@ -76,8 +76,8 @@ class Principal:
         """Mirrors authz.user_has_group_permission: a member's group permissions,
         plus group.read on any group for groups.read_all (admin View-as, read-only).
 
-        Unlike the SQL version this doesn't check that the group exists, so an
-        endpoint opened by groups.read_all must still 404 on an unknown group.
+        Unlike the SQL version this doesn't check that the group exists: for
+        groups.read_all, an unknown group passes and its content is simply empty.
         """
         g = self.membership(group_id)
         if g is not None and permission in g.permissions:
