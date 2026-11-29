@@ -1,4 +1,7 @@
 import { supabase } from "@/lib/supabaseClient";
+import { ApiError } from "@/lib/apiError";
+
+export { ApiError, isForbidden } from "@/lib/apiError";
 
 async function getAuthHeader(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
@@ -26,7 +29,7 @@ export const fetcher = async <T>(
     : await res.text();
 
   if (!res.ok) {
-    throw new Error(`API ${res.status}: ${body}`);
+    throw new ApiError(res.status, body);
   }
 
   return { data: body, status: res.status, headers: res.headers } as T;

@@ -2,27 +2,32 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { BarChart2, Calendar, Newspaper, List, CircleUser, LogOut } from "lucide-react";
+import { useState } from "react";
+import {
+  BarChart2, Calendar, Newspaper, List, CircleUser, LayoutDashboard, LogOut, Shield, Users,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { useMe } from "@/hooks/useMe";
+import { isActive, navFor, roleLabel } from "@/lib/access";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { signOutThisBrowser } from "@/lib/signOut";
 import { supabase } from "@/lib/supabaseClient";
 
-const navItems = [
-  { label: "Research", href: "/research", icon: BarChart2 },
-  { label: "Calendar", href: "/calendar", icon: Calendar },
-  { label: "News", href: "/news", icon: Newspaper },
-  { label: "Tickers", href: "/tickers", icon: List },
-];
+const icons: Record<string, LucideIcon> = {
+  "/overview": LayoutDashboard,
+  "/admin": Shield,
+  "/research": BarChart2,
+  "/calendar": Calendar,
+  "/news": Newspaper,
+  "/tickers": List,
+};
 
 export function Sidebar() {
   const pathname = usePathname();
-  const [email, setEmail] = useState<string | null>(null);
+  const { me, isLoading } = useMe();
+  const sections = navFor(me);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
-  }, []);
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -67,31 +72,44 @@ export function Sidebar() {
       </div>
 
       {/* Nav */}
-      <nav className="flex flex-col gap-0.5 px-2 pt-4">
-        <p
-          className="mb-1 px-2 text-[10px] font-medium uppercase tracking-widest"
-          style={{ color: "#6b7280" }}
-        >
-          Navigation
-        </p>
-        {navItems.map(({ label, href, icon: Icon }) => {
-          const active = pathname.startsWith(href);
-          return (
-            <Link
-              key={href}
-              href={href}
-              className="flex items-center gap-3 rounded px-2 py-2 text-sm transition-colors"
-              style={{
-                color: active ? "#f9fafb" : "#9ca3af",
-                background: active ? "#374151" : "transparent",
-                borderLeft: active ? "2px solid #3b82f6" : "2px solid transparent",
-              }}
+      <nav aria-label="Main" className="flex flex-col gap-0.5 overflow-y-auto px-2 pt-4">
+        {isLoading && (
+          <div className="flex flex-col gap-2 px-2" aria-busy="true" aria-label="Loading navigation">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-7 w-full" />
+            ))}
+          </div>
+        )}
+        {sections.map((section, i) => (
+          <div key={section.title} className={i ? "mt-4" : ""}>
+            <p
+              className="mb-1 px-2 text-[10px] font-medium uppercase tracking-widest"
+              style={{ color: "#6b7280" }}
             >
-              <Icon size={15} strokeWidth={active ? 2 : 1.5} />
-              {label}
-            </Link>
-          );
-        })}
+              {section.title}
+            </p>
+            {section.items.map(({ label, href }) => {
+              const active = isActive(pathname, href);
+              const Icon = icons[href] ?? Users;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className="flex items-center gap-3 rounded px-2 py-2 text-sm transition-colors"
+                  style={{
+                    color: active ? "#f9fafb" : "#9ca3af",
+                    background: active ? "#374151" : "transparent",
+                    borderLeft: active ? "2px solid #3b82f6" : "2px solid transparent",
+                  }}
+                >
+                  <Icon size={15} strokeWidth={active ? 2 : 1.5} aria-hidden="true" />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Spacer */}
@@ -107,13 +125,22 @@ export function Sidebar() {
             <CircleUser size={16} style={{ color: "#9ca3af" }} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-white">{email ?? "—"}</p>
-            <span
-              className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider"
-              style={{ background: "#1e3a8a", color: "#93c5fd" }}
-            >
-              Analyst
-            </span>
+            {me ? (
+              <>
+                <p className="truncate text-xs font-medium text-white">{me.email ?? "—"}</p>
+                <span
+                  className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider"
+                  style={{ background: "#1e3a8a", color: "#93c5fd" }}
+                >
+                  {roleLabel(me)}
+                </span>
+              </>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-3 w-32" />
+                <Skeleton className="h-3 w-14" />
+              </div>
+            )}
           </div>
           <button
             type="button"
