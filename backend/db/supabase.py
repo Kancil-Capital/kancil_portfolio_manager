@@ -104,6 +104,15 @@ def get_principal(user_id: str) -> dict:
     return data
 
 
+def list_groups() -> list[dict]:
+    """Every group with its members (public.authz_list_groups). Callers check
+    dashboard.firm first; the function is service_role only."""
+    data = get_client().rpc("authz_list_groups", {}).execute().data
+    if not isinstance(data, list):
+        raise ValueError("authz_list_groups returned no list")
+    return data
+
+
 # ── sentiments RPC ─────────────────────────────────────────────────────────────
 
 def get_sentiments_rpc(
@@ -363,3 +372,19 @@ def restore_group_ticker(group_id: str, row: dict) -> dict | None:
         .data
     )
     return rows[0] if rows else None
+
+
+def list_all_group_tickers(access_token: str) -> list[dict]:
+    """Every group_tickers row the user may read: RLS returns all groups only
+    for groups.read_all (the CIO)."""
+    client = user_client(access_token)
+    try:
+        return (
+            client.from_("group_tickers")
+            .select("group_id, " + GROUP_TICKER_COLUMNS)
+            .order("added_at")
+            .execute()
+            .data
+        ) or []
+    finally:
+        client.session.close()
