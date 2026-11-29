@@ -432,9 +432,11 @@ def record_account_action(actor: str, action: str, target: str, detail: dict | N
          {"p_actor": actor, "p_action": action, "p_target": target, "p_detail": detail})
 
 
-def invite_user(email: str) -> str:
-    """Send a Supabase Auth invite; returns the new user's id."""
-    return str(get_client().auth.admin.invite_user_by_email(email).user.id)
+def invite_user(email: str, redirect_to: str) -> str:
+    """Send a Supabase Auth invite whose link lands on `redirect_to`; returns
+    the new user's id."""
+    response = get_client().auth.admin.invite_user_by_email(email, {"redirect_to": redirect_to})
+    return str(response.user.id)
 
 
 def delete_auth_user(user_id: str) -> None:

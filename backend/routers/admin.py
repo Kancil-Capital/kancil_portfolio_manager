@@ -35,6 +35,7 @@ from supabase_auth.errors import AuthApiError
 
 import db.supabase as db
 from core.authz import Principal, invalidate_principal, require_permission
+from core.config import settings
 from db.models import (
     AdminGroup,
     AdminUser,
@@ -83,6 +84,11 @@ def _authz_errors():
         raise HTTPException(code, detail) from None
 
 
+def set_password_url() -> str:
+    """Where the invite link lands: the page where new people choose a password."""
+    return f"{settings.app_url.rstrip('/')}/set-password"
+
+
 def _target_role(user_id: UUID) -> str:
     return db.get_principal(str(user_id))["role"]
 
@@ -118,7 +124,7 @@ def invite_user(
     if any((u.get("email") or "").lower() == email for u in db.list_users()):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{email} already has an account")
     try:
-        user_id = db.invite_user(email)
+        user_id = db.invite_user(email, set_password_url())
     except AuthApiError as e:
         if e.code in _EMAIL_TAKEN:
             raise HTTPException(
