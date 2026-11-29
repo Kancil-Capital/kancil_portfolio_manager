@@ -6,7 +6,7 @@ All Pydantic response models for the Kancil Portfolio Manager API.
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # ── Price ──────────────────────────────────────────────────────────────────────
 
@@ -308,3 +308,75 @@ class OverviewTicker(BaseModel):
 class Overview(BaseModel):
     teams: list[OverviewTeam]
     tickers: list[OverviewTicker]   # most-shared first
+
+
+# ── Admin console ──────────────────────────────────────────────────────────────
+
+class AdminUserGroup(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    role: Literal["pm", "analyst"]
+
+
+class AdminUser(BaseModel):
+    user_id: UUID
+    email: str | None
+    role: Literal["admin", "cio", "member", "readonly"]
+    disabled: bool
+    invited: bool                   # hasn't accepted the invite yet
+    created_at: str | None
+    last_sign_in_at: str | None
+    groups: list[AdminUserGroup]
+
+
+class InviteUserRequest(BaseModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+    # Analyst by default (decided 29 Nov): the member role, plus the team if given
+    role: Literal["member", "readonly"] = "member"
+    group_id: UUID | None = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalise_email(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+
+class InvitedUser(BaseModel):
+    user_id: UUID
+
+
+class SetRoleRequest(BaseModel):
+    role: Literal["member", "readonly"]
+
+
+class AdminGroup(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    members: list[OverviewMember]
+
+
+class CreateGroupRequest(BaseModel):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    name: str = Field(min_length=1, max_length=80)
+
+
+class RenameGroupRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class SetMemberRequest(BaseModel):
+    role: Literal["pm", "analyst"]
+
+
+class AuditEntry(BaseModel):
+    id: int
+    at: str
+    action: str
+    actor_email: str | None
+    db_user: str | None
+    target_email: str | None
+    group_name: str | None
+    before: dict | None
+    after: dict | None
