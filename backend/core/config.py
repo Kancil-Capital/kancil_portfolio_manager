@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # The frontend's public URL; invite emails link to {app_url}/set-password
     app_url: str = DEFAULT_APP_URL
 
+    # How many tickers the firm doesn't track yet one person can add per (UTC) day.
+    # Each one starts a scrape and spends shared Alpha Vantage quota (25 calls/day).
+    new_tickers_per_user_per_day: int = 5
+
     # Path to trained XGBoost model (relative to backend/ dir)
     pead_model_path: str = "../models/pead_model.joblib"
 

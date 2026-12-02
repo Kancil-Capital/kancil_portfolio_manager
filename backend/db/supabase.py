@@ -62,19 +62,30 @@ def insert_tracked_ticker(
     sector: str = "",
     region: str = "",
     country: str = "",
-) -> None:
-    get_client().table("tracked_tickers").insert(
-        {
-            "ticker": ticker,
-            "added_by": added_by,
-            "status": "tracking",
-            "sentiment_ready": False,
-            "name": name,
-            "sector": sector,
-            "region": region,
-            "country": country,
-        }
-    ).execute()
+) -> bool:
+    """Start tracking a ticker. Returns False if it was already tracked (insert …
+    on conflict do nothing), so concurrent first visits create one row."""
+    rows = (
+        get_client()
+        .table("tracked_tickers")
+        .upsert(
+            {
+                "ticker": ticker,
+                "added_by": added_by,
+                "status": "tracking",
+                "sentiment_ready": False,
+                "name": name,
+                "sector": sector,
+                "region": region,
+                "country": country,
+            },
+            on_conflict="ticker",
+            ignore_duplicates=True,
+        )
+        .execute()
+        .data
+    )
+    return bool(rows)
 
 
 def update_tracked_ticker(ticker: str, **fields) -> None:
