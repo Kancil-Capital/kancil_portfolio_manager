@@ -1,40 +1,34 @@
 """
-Fixtures shared by every backend test. Helpers (make_token, client_for, FakeDB)
-are in tests/helpers.py; importing it also points settings at test values.
+Backend tests run against the local Supabase stack (see tests/helpers.py).
+
+Before any test runs, this checks that settings point at a local Supabase and
+that it's up, so a test can never write to production.
 """
 
-from collections.abc import Iterator
+from urllib.parse import urlparse
 
+import httpx
 import pytest
 
-import db.supabase as db
-from tests.helpers import FakeDB
+from core.config import settings
+
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+
+# Tests must never spend the shared Alpha Vantage quota (25 calls a day)
+settings.alpha_vantage_api_key = ""
 
 
-@pytest.fixture(autouse=True)
-def _block_real_supabase(monkeypatch):
-    """Fail loudly if code under test tries to build a real Supabase client."""
-
-    def _blocked():
-        raise RuntimeError(
-            "Tests must not reach Supabase. Use the fake_db fixture or monkeypatch "
-            "the db.supabase helper this code calls."
+def pytest_sessionstart(session):
+    url = settings.supabase_url
+    if urlparse(url).hostname not in LOCAL_HOSTS:
+        pytest.exit(
+            f"Backend tests only run against local Supabase, but SUPABASE_URL is {url!r}. "
+            "Run `make db-env` to point the backend at it.",
+            returncode=2,
         )
-
-    monkeypatch.setattr(db, "_client", None)
-    monkeypatch.setattr(db, "get_client", _blocked)
-
-
-@pytest.fixture
-def fake_db(monkeypatch) -> Iterator[FakeDB]:
-    """Replace the tracked_tickers helpers in db.supabase with an in-memory FakeDB."""
-    fake = FakeDB()
-    for name in (
-        "get_tracked_ticker",
-        "insert_tracked_ticker",
-        "update_tracked_ticker",
-        "delete_tracked_ticker",
-        "get_all_tracked_tickers",
-    ):
-        monkeypatch.setattr(db, name, getattr(fake, name))
-    yield fake
+    try:
+        httpx.get(f"{url}/auth/v1/health", headers={"apikey": settings.supabase_secret_key},
+                  timeout=5).raise_for_status()
+    except httpx.HTTPError as e:
+        pytest.exit(f"Local Supabase isn't reachable at {url} ({e}). Run `make db-start`.",
+                    returncode=2)

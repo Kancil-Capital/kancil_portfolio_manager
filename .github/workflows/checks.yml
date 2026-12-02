@@ -44,7 +44,14 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       # Full dependency set: tests import the routers and services
       - run: uv sync --locked
-      # No .env in CI; tests/helpers.py points settings at test values anyway
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.0
+      # Tests run against local Supabase (Postgres, Auth, the REST API and the
+      # mail catcher for invites), with migrations and seed.sql applied
+      - run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor,postgres-meta
+      # Writes .env.local with the local URL and keys, as `make db-env` does
+      - run: uv run --no-sync python scripts/local_env.py on
       - run: uv run --no-sync pytest
 
   db-tests:

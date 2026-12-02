@@ -42,7 +42,7 @@ lint: ## Lint backend (ruff) and frontend (eslint)
 	cd $(BACKEND_DIR) && uv run ruff check .
 	cd $(FRONTEND_DIR) && bun run lint
 
-test: ## Run backend tests (pytest)
+test: db-start ## Run backend tests (pytest) against local Supabase
 	cd $(BACKEND_DIR) && uv run pytest
 
 check: lint test ## Lint + backend tests + type-check + production build, before pushing
@@ -50,17 +50,17 @@ check: lint test ## Lint + backend tests + type-check + production build, before
 
 # ── Database (local Supabase; needs Docker) ───────────────────────────────────
 
-db-start: ## Start local Supabase (Studio at http://localhost:54323)
-	$(SUPABASE) start >/dev/null
+db-start: ## Start local Supabase if it isn't running (Studio at http://localhost:54323)
+	@$(SUPABASE) status >/dev/null 2>&1 || $(SUPABASE) start >/dev/null
 	@echo "Local Supabase running. Studio: http://localhost:54323"
 
 db-stop: ## Stop local Supabase
 	$(SUPABASE) stop
 
-db-reset: ## Rebuild local DB from migrations + seed (run after switching branches)
+db-reset: db-start ## Rebuild local DB from migrations + seed (run after switching branches)
 	$(SUPABASE) db reset
 
-db-diff: ## Write a migration from your local Studio changes: make db-diff name=add_x
+db-diff: db-start ## Write a migration from your local Studio changes: make db-diff name=add_x
 	@test -n "$(name)" || { echo "usage: make db-diff name=what_changed"; exit 1; }
 	@before=$$(ls $(BACKEND_DIR)/supabase/migrations | wc -l); \
 	(cd $(BACKEND_DIR) && supabase db diff --schema public -f $(name)) || exit 1; \
@@ -69,14 +69,14 @@ db-diff: ## Write a migration from your local Studio changes: make db-diff name=
 		echo "Read it (renames show up as drop + add, rewrite them as RENAME), then: make db-reset"; \
 	else echo "No changes found: nothing was created."; fi
 
-db-test: ## Run database tests (pgTAP, backend/supabase/tests/) against local Supabase
+db-test: db-start ## Run database tests (pgTAP, backend/supabase/tests/) against local Supabase
 	$(SUPABASE) test db
 
 db-new: ## Create an empty migration to write by hand: make db-new name=add_x
 	@test -n "$(name)" || { echo "usage: make db-new name=what_changed"; exit 1; }
 	$(SUPABASE) migration new $(name)
 
-db-status: ## Show whether the app points at local or production, and migration history
+db-status: db-start ## Show whether the app points at local or production, and migration history
 	@if [ -f $(BACKEND_DIR)/.env.local ] && grep -q '^SUPABASE_URL=http://127.0.0.1' $(BACKEND_DIR)/.env.local; \
 		then echo "App uses: local Supabase"; else echo "App uses: production Supabase"; fi
 	@if [ -f $(BACKEND_DIR)/supabase/.temp/project-ref ]; then \
@@ -86,7 +86,7 @@ db-status: ## Show whether the app points at local or production, and migration 
 		$(SUPABASE) migration list --local; \
 	fi
 
-db-env: ## Point the app at local Supabase (writes the .env.local files)
+db-env: db-start ## Point the app at local Supabase (writes the .env.local files)
 	cd $(BACKEND_DIR) && uv run python scripts/local_env.py on
 
 use-prod: ## Point the app back at production Supabase
