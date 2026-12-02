@@ -58,6 +58,7 @@ def get_tracked_ticker(ticker: str) -> dict | None:
 def insert_tracked_ticker(
     ticker: str,
     added_by: str | None = None,
+    added_by_user_id: str | None = None,
     name: str = "",
     sector: str = "",
     region: str = "",
@@ -72,6 +73,7 @@ def insert_tracked_ticker(
             {
                 "ticker": ticker,
                 "added_by": added_by,
+                "added_by_user_id": added_by_user_id,
                 "status": "tracking",
                 "sentiment_ready": False,
                 "name": name,

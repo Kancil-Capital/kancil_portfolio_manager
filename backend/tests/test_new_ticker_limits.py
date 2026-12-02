@@ -1,64 +1,59 @@
 """
 Adding a ticker the firm doesn't track yet (issue #13): the symbol is validated,
 creation is idempotent (one row, one scrape) and capped per user per day.
-The DB, yfinance and the scraper are faked.
+
+Against local Supabase: tickers are really inserted (restore_tickers removes
+them afterwards). yfinance and the scraper are external, so they're replaced.
 """
 
 import threading
 from datetime import date
+from functools import cache
 
 import pytest
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
-import db.supabase as supabase_db
+import db.supabase as db
 import routers.research as research
 from core import ticker_quota
-from core.auth import get_current_user
+from core.authz import Principal, _parse_principal
 from core.config import settings
+from tests.helpers import SEEDED_IDS, auth_header, client_for, token_for
 
-USER = {"sub": "user-1", "email": "a@kancil.test"}
-OTHER = {"sub": "user-2", "email": "b@kancil.test"}
+# Symbols yfinance "knows" in these tests; none of them is in seed.sql
+KNOWN = {"ZZA", "ZZB", "ZZC", "ZZD"}
+
+
+@cache
+def principal(name: str) -> Principal:
+    """A seeded user's principal, as the database reports it."""
+    return _parse_principal(db.get_principal(SEEDED_IDS[name]), f"{name}@kancil.test")
+
+
+def used(name: str) -> int:
+    return ticker_quota._used(SEEDED_IDS[name], ticker_quota._today())
 
 
 @pytest.fixture(autouse=True)
-def clean_quota(monkeypatch):
+def clean_quota(monkeypatch, restore_tickers):
     ticker_quota.clear()
     monkeypatch.setattr(settings, "new_tickers_per_user_per_day", 2)
     yield
     ticker_quota.clear()
 
 
-class FakeWorld:
-    """tracked_tickers with real on-conflict-do-nothing semantics, plus counters."""
+@pytest.fixture
+def scrapes(monkeypatch) -> list[str]:
+    """Replaces yfinance (knows KNOWN only) and the scrape; returns scraped symbols."""
+    calls: list[str] = []
+    monkeypatch.setattr(research.market_service, "get_ticker_info",
+                        lambda t: {"longName": f"{t} Inc"} if t in KNOWN else None)
+    monkeypatch.setattr(research, "trigger_ondemand_scrape", calls.append)
+    return calls
 
-    def __init__(self, monkeypatch, existing=(), known=("NVDA", "AAPL", "MSFT", "TSLA")):
-        self.rows = {t: {"ticker": t, "name": t, "sentiment_ready": True} for t in existing}
-        self.known = set(known)
-        self.scrapes: list[str] = []
-        self.inserts = 0
-        self.lock = threading.Lock()
-        self.before_insert = lambda: None
-        monkeypatch.setattr(research.db, "get_tracked_ticker", self.get)
-        monkeypatch.setattr(research.db, "insert_tracked_ticker", self.insert)
-        monkeypatch.setattr(research.market_service, "get_ticker_info", self.info)
-        monkeypatch.setattr(research, "trigger_ondemand_scrape", self.scrapes.append)
-        monkeypatch.setattr(research.ticker_cache, "add", lambda t: None)
 
-    def get(self, t):
-        return dict(self.rows[t]) if t in self.rows else None
-
-    def info(self, t):
-        return {"longName": f"{t} Inc"} if t in self.known else None
-
-    def insert(self, ticker, **fields):
-        self.before_insert()
-        with self.lock:
-            self.inserts += 1
-            if ticker in self.rows:
-                return False
-            self.rows[ticker] = {"ticker": ticker, "sentiment_ready": False, **fields}
-            return True
+def create(ticker: str, name: str = "analyst") -> dict:
+    return research._get_or_create_ticker(ticker, principal(name))
 
 
 # ── Symbol validation ──────────────────────────────────────────────────────────
@@ -83,121 +78,129 @@ def test_invalid_symbols(raw):
 
 def test_research_endpoints_reject_bad_symbols_before_touching_the_db(monkeypatch):
     def boom(*a, **k):
-        raise AssertionError("the DB shouldn't be reached")
+        raise AssertionError("the database shouldn't be reached")
     monkeypatch.setattr(research.db, "get_tracked_ticker", boom)
-    app = FastAPI()
-    app.include_router(research.router)
-    app.dependency_overrides[get_current_user] = lambda: USER
-    client = TestClient(app)
+    client = client_for(research.router)
+    headers = auth_header(token_for("analyst"))
     for path in ["/api/research/NV%20DA", "/api/research/NV%20DA/sentiment",
                  "/api/research/NV%20DA/sentiment-status"]:
-        assert client.get(path).status_code == 422, path
+        assert client.get(path, headers=headers).status_code == 422, path
 
 
 # ── Creating a ticker ──────────────────────────────────────────────────────────
 
-def test_tracked_ticker_is_returned_without_a_scrape_or_a_slot(monkeypatch):
-    world = FakeWorld(monkeypatch, existing=["NVDA"])
+def test_tracked_ticker_is_returned_without_a_scrape_or_a_slot(scrapes):
     for _ in range(5):
-        assert research._get_or_create_ticker("NVDA", USER)["ticker"] == "NVDA"
-    assert world.scrapes == [] and world.inserts == 0
+        assert create("NVDA")["name"] == "NVIDIA Corporation"     # from seed.sql
+    assert scrapes == [] and used("analyst") == 0
 
 
-def test_new_ticker_is_created_and_scraped_once(monkeypatch):
-    world = FakeWorld(monkeypatch)
-    row = research._get_or_create_ticker("NVDA", USER)
-    assert row["status"] == "tracking" and row["added_by"] == USER["email"]
-    assert world.rows["NVDA"]["added_by"] == USER["email"]
-    assert world.scrapes == ["NVDA"]
+def test_new_ticker_is_created_and_scraped_once(scrapes):
+    row = create("ZZA")
+    assert row["status"] == "tracking" and row["added_by"] == "analyst@kancil.test"
+    stored = db.get_tracked_ticker("ZZA")
+    assert (stored["name"], stored["added_by"], stored["added_by_user_id"]) == (
+        "ZZA Inc", "analyst@kancil.test", SEEDED_IDS["analyst"])
+    assert scrapes == ["ZZA"]
+    create("ZZA")
+    assert scrapes == ["ZZA"]
 
 
-def test_unknown_symbol_404s_without_using_a_slot(monkeypatch):
-    world = FakeWorld(monkeypatch)
+def test_unknown_symbol_404s_without_using_a_slot(scrapes):
     for _ in range(3):
         with pytest.raises(HTTPException) as e:
-            research._get_or_create_ticker("ZZZZ", USER)
+            create("ZZZZ")
         assert e.value.status_code == 404
-    research._get_or_create_ticker("NVDA", USER)
-    research._get_or_create_ticker("AAPL", USER)
-    assert world.scrapes == ["NVDA", "AAPL"]
+    create("ZZA")
+    create("ZZB")
+    assert scrapes == ["ZZA", "ZZB"]
 
 
-def test_missing_user_id_is_refused(monkeypatch):
-    FakeWorld(monkeypatch)
+def test_adding_a_ticker_needs_tickers_create(scrapes):
     with pytest.raises(HTTPException) as e:
-        research._get_or_create_ticker("NVDA", {"email": "a@kancil.test"})
-    assert e.value.status_code == 403
+        create("ZZA", "viewer")
+    assert e.value.status_code == 403 and "tickers.create" in e.value.detail
+    assert db.get_tracked_ticker("ZZA") is None and scrapes == [] and used("viewer") == 0
+    # …but a Viewer can still open tickers the firm already tracks
+    assert create("MU", "viewer")["ticker"] == "MU"
 
 
-def test_concurrent_first_visits_make_one_row_and_one_scrape(monkeypatch):
-    world = FakeWorld(monkeypatch)
-    # Hold every request at the insert until all of them got past "not tracked yet"
+def test_concurrent_first_visits_make_one_row_and_one_scrape(scrapes, monkeypatch):
+    # Hold every request at the insert until all of them have seen "not tracked
+    # yet"; then the real insert … on conflict do nothing decides the race
     barrier = threading.Barrier(4)
-    world.before_insert = barrier.wait
+    real_insert = db.insert_tracked_ticker
+    inserts = []
+
+    def insert_together(ticker, **fields):
+        barrier.wait(timeout=10)
+        created = real_insert(ticker, **fields)
+        inserts.append(created)
+        return created
+
+    monkeypatch.setattr(db, "insert_tracked_ticker", insert_together)
     results, errors = [], []
 
-    def visit(user):
+    def visit(name):
         try:
-            results.append(research._get_or_create_ticker("NVDA", user))
+            results.append(create("ZZA", name))
         except Exception as e:  # pragma: no cover - surfaced by the assert below
             errors.append(e)
 
-    threads = [threading.Thread(target=visit, args=(u,)) for u in (USER, USER, OTHER, OTHER)]
+    visitors = ("analyst", "analyst", "pm", "pm")
+    threads = [threading.Thread(target=visit, args=(n,)) for n in visitors]
     for t in threads:
         t.start()
     for t in threads:
-        t.join(5)
+        t.join(15)
 
     assert errors == []
-    assert len(results) == 4 and all(r["ticker"] == "NVDA" for r in results)
-    assert world.inserts == 4 and world.scrapes == ["NVDA"]
-    # Only the request that created the row kept its slot
-    assert sum(ticker_quota._used(u["sub"], ticker_quota._today()) for u in (USER, OTHER)) == 1
+    assert len(results) == 4 and all(r["ticker"] == "ZZA" for r in results)
+    assert sorted(inserts) == [False, False, False, True]
+    assert scrapes == ["ZZA"]
+    assert used("analyst") + used("pm") == 1     # only the request that created it
 
 
-def test_a_failed_insert_gives_the_slot_back(monkeypatch):
-    world = FakeWorld(monkeypatch)
-
-    def fail():
+def test_a_failed_insert_gives_the_slot_back(scrapes, monkeypatch):
+    # A database outage can't be produced on demand, so the insert is replaced
+    def down(*a, **k):
         raise RuntimeError("db down")
-    world.before_insert = fail
+    monkeypatch.setattr(db, "insert_tracked_ticker", down)
     for _ in range(3):
         with pytest.raises(RuntimeError):
-            research._get_or_create_ticker("NVDA", USER)
-    assert ticker_quota._used(USER["sub"], ticker_quota._today()) == 0
+            create("ZZA")
+    assert used("analyst") == 0
 
 
-def test_row_deleted_between_conflict_and_reread_is_a_409(monkeypatch):
-    world = FakeWorld(monkeypatch)
-    monkeypatch.setattr(research.db, "insert_tracked_ticker", lambda ticker, **f: False)
+def test_row_deleted_between_conflict_and_reread_is_a_409(scrapes, monkeypatch):
+    # The window between the conflict and the re-read can't be hit on demand
+    monkeypatch.setattr(db, "insert_tracked_ticker", lambda ticker, **f: False)
     with pytest.raises(HTTPException) as e:
-        research._get_or_create_ticker("NVDA", USER)
-    assert e.value.status_code == 409 and world.scrapes == []
+        create("ZZA")
+    assert e.value.status_code == 409 and scrapes == []
 
 
 # ── Daily cap ──────────────────────────────────────────────────────────────────
 
-def test_cap_stops_new_tickers_but_not_tracked_ones(monkeypatch):
-    world = FakeWorld(monkeypatch, existing=["MSFT"])
-    research._get_or_create_ticker("NVDA", USER)
-    research._get_or_create_ticker("AAPL", USER)
+def test_cap_stops_new_tickers_but_not_tracked_ones(scrapes):
+    create("ZZA")
+    create("ZZB")
     with pytest.raises(HTTPException) as e:
-        research._get_or_create_ticker("TSLA", USER)
+        create("ZZC")
     assert e.value.status_code == 429 and "2 new tickers a day" in e.value.detail
-    assert "TSLA" not in world.rows and world.scrapes == ["NVDA", "AAPL"]
+    assert db.get_tracked_ticker("ZZC") is None and scrapes == ["ZZA", "ZZB"]
     # Tracked tickers still open, and other people have their own slots
-    assert research._get_or_create_ticker("MSFT", USER)["ticker"] == "MSFT"
-    assert research._get_or_create_ticker("TSLA", OTHER)["ticker"] == "TSLA"
+    assert create("MU")["ticker"] == "MU"
+    assert create("ZZC", "pm")["ticker"] == "ZZC"
 
 
-def test_deleting_a_ticker_does_not_free_a_slot(monkeypatch):
-    world = FakeWorld(monkeypatch)
-    research._get_or_create_ticker("NVDA", USER)
-    world.rows.pop("NVDA")
-    research._get_or_create_ticker("NVDA", USER)
-    world.rows.pop("NVDA")
+def test_deleting_a_ticker_does_not_free_a_slot(scrapes):
+    create("ZZA")
+    db.delete_tracked_ticker("ZZA")
+    create("ZZA")
+    db.delete_tracked_ticker("ZZA")
     with pytest.raises(HTTPException) as e:
-        research._get_or_create_ticker("NVDA", USER)
+        create("ZZA")
     assert e.value.status_code == 429
 
 
@@ -223,24 +226,8 @@ def test_quota_resets_on_a_new_utc_day(monkeypatch):
 
 # ── DB layer ───────────────────────────────────────────────────────────────────
 
-class FakeTable:
-    def __init__(self, data):
-        self.data, self.calls = data, []
-
-    def upsert(self, row, **kwargs):
-        self.calls.append((row, kwargs))
-        return self
-
-    def execute(self):
-        return self
-
-
-@pytest.mark.parametrize("returned, created", [([{"ticker": "NVDA"}], True), ([], False)])
-def test_insert_tracked_ticker_does_nothing_on_conflict(monkeypatch, returned, created):
-    table = FakeTable(returned)
-    monkeypatch.setattr(supabase_db, "get_client",
-                        lambda: type("C", (), {"table": lambda self, name: table})())
-    assert supabase_db.insert_tracked_ticker("NVDA", added_by="a@kancil.test") is created
-    row, kwargs = table.calls[0]
-    assert kwargs == {"on_conflict": "ticker", "ignore_duplicates": True}
-    assert row["ticker"] == "NVDA" and row["status"] == "tracking"
+def test_insert_tracked_ticker_does_nothing_on_conflict():
+    assert db.insert_tracked_ticker("ZZA", added_by="a@kancil.test", name="first") is True
+    assert db.insert_tracked_ticker("ZZA", added_by="b@kancil.test", name="second") is False
+    row = db.get_tracked_ticker("ZZA")
+    assert (row["added_by"], row["name"], row["status"]) == ("a@kancil.test", "first", "tracking")
