@@ -141,6 +141,7 @@ select is(
   public.get_principal(pg_temp.id('pm')) - 'user_id',
   jsonb_build_object(
     'role', 'member',
+    'disabled', false,
     'permissions', jsonb_build_array('research.read', 'tickers.create'),
     'groups', jsonb_build_array(jsonb_build_object(
       'id', pg_temp.id('alpha'), 'slug', 'alpha', 'name', 'Alpha', 'role', 'pm',
