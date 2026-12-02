@@ -9,10 +9,17 @@ the invite defaults, how database refusals map to HTTP, and cache invalidation.
 Every test changes real accounts and teams; restore_accounts puts them back.
 """
 
+import html
+import re
+from urllib.parse import urlparse
+from uuid import uuid4
+
+import httpx
 import pytest
 from postgrest.exceptions import APIError
 
 import db.supabase as db
+from core.config import settings
 from routers import admin, me
 from tests.helpers import ALPHA_ID, auth_header, client_for, token_for
 from tests.helpers import SEEDED_IDS as UID
@@ -131,6 +138,28 @@ def test_invite_defaults_to_analyst(name):
     entry = next(e for e in db.list_audit(limit=10) if e["action"] == "users.invite")
     assert entry["actor_email"] == f"{name}@kancil.test"
     assert entry["target_email"] == "new@kancil.test"
+
+
+def _invite_link(email: str) -> str:
+    """The link in the invite email local Supabase sent to `email`, read from
+    its mail catcher (Mailpit)."""
+    mailpit = f"http://{urlparse(settings.supabase_url).hostname}:54324/api/v1"
+    found = httpx.get(f"{mailpit}/search", params={"query": f"to:{email}"}).json()["messages"]
+    assert found, f"no email was sent to {email}"
+    body = httpx.get(f"{mailpit}/message/{found[0]['ID']}").json()["HTML"]
+    return html.unescape(re.search(r'href="([^"]+)"', body).group(1))
+
+
+def test_invite_links_to_the_set_password_page(monkeypatch):
+    monkeypatch.setattr(settings, "app_url", "http://localhost:3000/")   # trailing slash too
+    email = f"invitee-{uuid4().hex[:8]}@kancil.test"   # Mailpit keeps earlier runs' emails
+    assert _call("POST", "/users", "admin", json={"email": email}).status_code == 201
+    assert "redirect_to=http://localhost:3000/set-password" in _invite_link(email)
+
+
+def test_set_password_url_joins_cleanly(monkeypatch):
+    monkeypatch.setattr(settings, "app_url", "https://kancil.example/")
+    assert admin.set_password_url() == "https://kancil.example/set-password"
 
 
 def test_invite_into_a_team_as_analyst():
