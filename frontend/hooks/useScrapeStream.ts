@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { authMessage, scrapeStreamUrl } from "@/lib/scrapeStream";
 import { supabase } from "@/lib/supabaseClient";
 
 export type ScrapeStreamEvent = {
@@ -19,9 +20,8 @@ type UseScrapeStreamResult = {
 
 /**
  * Connect to WS /api/research/{ticker}/scrape-stream and stream FinBERT progress.
- * JWT is fetched from the active Supabase session and passed as ?token=.
- * Note: WebSocket bypasses the Next.js /api proxy, so it goes direct to
- * NEXT_PUBLIC_API_BASE_URL (http → ws, https → wss).
+ * The JWT from the active Supabase session is sent as the first message (never
+ * in the URL); the server closes the socket if it doesn't arrive within 5 s.
  *
  * onDone is called once when stage==="done" is received. Polling can then stop.
  */
@@ -50,16 +50,14 @@ export function useScrapeStream(
       const token = data.session?.access_token;
       if (!token || cancelled) return;
 
-      const base = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000")
-        .replace(/^https/, "wss")
-        .replace(/^http/, "ws");
-
       ws = new WebSocket(
-        `${base}/api/research/${ticker}/scrape-stream?token=${encodeURIComponent(token)}`,
+        scrapeStreamUrl(process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000", ticker),
       );
 
       ws.onopen = () => {
-        if (!cancelled) setIsStreaming(true);
+        if (cancelled) return;
+        ws?.send(authMessage(token));
+        setIsStreaming(true);
       };
 
       ws.onmessage = (e) => {

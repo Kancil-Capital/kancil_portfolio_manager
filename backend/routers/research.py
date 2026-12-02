@@ -192,14 +192,47 @@ def get_sentiment_status(ticker: str):
 
 # The router has a global Depends(get_current_user) which does not apply to
 # WebSocket routes (FastAPI skips non-HTTP dependencies on WS endpoints).
-# We verify the JWT manually via the ?token= query parameter instead.
+# The client authenticates in its first message instead. The token isn't put in
+# the URL, because URLs (query string included) end up in access logs.
+
+AUTH_TIMEOUT_SECONDS = 5.0
+# 1008 = policy violation: the connection didn't authenticate
+WS_POLICY_VIOLATION = 1008
+
+
+async def _authenticate(websocket: WebSocket) -> dict | None:
+    """Wait for {"type": "auth", "token": "<jwt>"} as the first message and
+    return the verified claims. On a missing, late, malformed or invalid token,
+    send an error event, close with 1008 and return None."""
+    try:
+        message = await asyncio.wait_for(websocket.receive_json(), AUTH_TIMEOUT_SECONDS)
+    except WebSocketDisconnect:
+        return None
+    except (TimeoutError, ValueError, KeyError, TypeError):
+        # Timed out, not JSON, or a binary frame
+        message = None
+
+    is_auth = isinstance(message, dict) and message.get("type") == "auth"
+    token = message.get("token") if is_auth else None
+    detail = "Expected an auth message with a token"
+    if isinstance(token, str) and token:
+        try:
+            return verify_token(token)
+        except pyjwt.PyJWTError:
+            detail = "Invalid or expired token"
+
+    await websocket.send_json({"stage": "error", "detail": detail})
+    await websocket.close(code=WS_POLICY_VIOLATION)
+    return None
+
 
 @router.websocket("/{ticker}/scrape-stream")
-async def scrape_stream(websocket: WebSocket, ticker: str, token: str | None = None):
+async def scrape_stream(websocket: WebSocket, ticker: str):
     """
     Stream scrape-and-inference progress for a newly tracked ticker.
 
-    Client connects with: ws://.../api/research/{TICKER}/scrape-stream?token=<jwt>
+    Client connects to ws://.../api/research/{TICKER}/scrape-stream and sends
+    {"type": "auth", "token": "<jwt>"} as its first message, within 5 seconds.
 
     Events pushed as JSON:
         { stage, article_title, sentiment, articles_done, articles_total }
@@ -212,17 +245,7 @@ async def scrape_stream(websocket: WebSocket, ticker: str, token: str | None = N
     await websocket.accept()
     ticker = ticker.upper()
 
-    # Verify JWT passed as query param
-    if not token:
-        await websocket.send_json({"stage": "error", "detail": "Missing token"})
-        await websocket.close(code=4001)
-        return
-
-    try:
-        verify_token(token)
-    except pyjwt.PyJWTError:
-        await websocket.send_json({"stage": "error", "detail": "Invalid or expired token"})
-        await websocket.close(code=4001)
+    if await _authenticate(websocket) is None:
         return
 
     # If ticker is already ready, there's nothing to stream
