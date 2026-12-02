@@ -58,3 +58,24 @@ def principal_lookups(monkeypatch) -> list[str]:
 
     monkeypatch.setattr(db, "get_principal", spy)
     return calls
+
+
+@pytest.fixture
+def restore_tickers() -> Iterator[None]:
+    """Snapshot tracked_tickers and group_tickers, and put them back exactly
+    afterwards, so a test can add, change and remove rows freely."""
+    client = db.get_client()
+    tables = {"tracked_tickers": ("ticker",), "group_tickers": ("group_id", "ticker")}
+    before = {t: client.table(t).select("*").execute().data for t in tables}
+    yield
+    for table, key in reversed(tables.items()):   # group_tickers first: it references tickers
+        keep = {tuple(r[k] for k in key) for r in before[table]}
+        for row in client.table(table).select(",".join(key)).execute().data:
+            if tuple(row[k] for k in key) not in keep:
+                query = client.table(table).delete()
+                for k in key:
+                    query = query.eq(k, row[k])
+                query.execute()
+    for table, key in tables.items():
+        if before[table]:
+            client.table(table).upsert(before[table], on_conflict=",".join(key)).execute()
