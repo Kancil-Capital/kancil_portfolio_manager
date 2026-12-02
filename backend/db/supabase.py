@@ -6,6 +6,8 @@ Supabase client singleton + typed query helpers for all tables.
 import logging
 from datetime import datetime
 
+from postgrest import SyncPostgrestClient
+
 from core.config import settings
 from supabase import Client, create_client
 
@@ -21,6 +23,21 @@ def get_client() -> Client:
     if _client is None:
         _client = create_client(settings.supabase_url, settings.supabase_secret_key)
     return _client
+
+
+def user_client(access_token: str) -> SyncPostgrestClient:
+    """A Data API client that acts as the user (publishable key + their token),
+    so RLS applies. Close it after use. For group-scoped content only; shared
+    market data and every write use the service client above."""
+    if not settings.supabase_publishable_key:
+        raise RuntimeError("SUPABASE_PUBLISHABLE_KEY is not set")
+    return SyncPostgrestClient(
+        f"{settings.supabase_url}/rest/v1",
+        headers={
+            "apikey": settings.supabase_publishable_key,
+            "Authorization": f"Bearer {access_token}",
+        },
+    )
 
 
 # ── tracked_tickers ────────────────────────────────────────────────────────────
@@ -271,3 +288,58 @@ def insert_sentiments(sentiments: list[dict]) -> None:
     if not sentiments:
         return
     get_client().table("sentiments").insert(sentiments).execute()
+
+
+# ── group_tickers ──────────────────────────────────────────────────────────────
+# Reads run as the user (RLS: group.read). Writes use the service client; the
+# router checks group.watchlist.edit first.
+
+GROUP_TICKER_COLUMNS = (
+    "ticker, added_by, added_by_user_id, added_at, tracked_tickers(name, sentiment_ready)"
+)
+
+
+def list_group_tickers(access_token: str, group_id: str) -> list[dict]:
+    client = user_client(access_token)
+    try:
+        return (
+            client.from_("group_tickers")
+            .select(GROUP_TICKER_COLUMNS)
+            .eq("group_id", group_id)
+            .order("added_at")
+            .execute()
+            .data
+        ) or []
+    finally:
+        client.session.close()
+
+
+def add_group_ticker(group_id: str, ticker: str, user_id: str, email: str | None) -> dict | None:
+    """Add a tracked ticker to a group's list. None if it's already there."""
+    rows = (
+        get_client()
+        .table("group_tickers")
+        .upsert(
+            {"group_id": group_id, "ticker": ticker,
+             "added_by_user_id": user_id, "added_by": email},
+            on_conflict="group_id,ticker",
+            ignore_duplicates=True,
+        )
+        .execute()
+        .data
+    )
+    return rows[0] if rows else None
+
+
+def remove_group_ticker(group_id: str, ticker: str) -> bool:
+    """Remove a ticker from one group's list. The tracked ticker and other groups' lists stay."""
+    rows = (
+        get_client()
+        .table("group_tickers")
+        .delete()
+        .eq("group_id", group_id)
+        .eq("ticker", ticker)
+        .execute()
+        .data
+    )
+    return bool(rows)

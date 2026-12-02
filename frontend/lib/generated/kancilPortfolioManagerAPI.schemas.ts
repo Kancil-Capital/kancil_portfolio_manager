@@ -4,6 +4,10 @@
  * Kancil Portfolio Manager API
  * OpenAPI spec version: 0.1.0
  */
+export interface AddGroupTickerRequest {
+  ticker: string;
+}
+
 export interface ArticleSummary {
   id: string;
   title: string;
@@ -49,6 +53,15 @@ export interface EarningsHistoryItem {
   eps_surprise: number | null;
   sue: number | null;
   beat: boolean;
+}
+
+export interface GroupTicker {
+  ticker: string;
+  name: string;
+  added_by: string | null;
+  added_by_user_id: string | null;
+  added_at: string;
+  sentiment_ready: boolean;
 }
 
 export type ValidationErrorCtx = { [key: string]: unknown };

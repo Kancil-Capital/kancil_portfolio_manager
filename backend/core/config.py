@@ -8,6 +8,9 @@ class Settings(BaseSettings):
 
     supabase_url: str = ""
     supabase_secret_key: str = ""
+    # Publishable (anon) key: the backend reads group content as the user with it,
+    # so Postgres RLS checks access a second time
+    supabase_publishable_key: str = ""
     supabase_jwt_secret: str = ""
     alpha_vantage_api_key: str = ""
 

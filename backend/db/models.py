@@ -238,3 +238,18 @@ class Me(BaseModel):
     role: Literal["admin", "cio", "member", "readonly"]
     groups: list[MeGroup]
     permissions: list[str]  # global permissions only; group ones are on each group
+
+
+# ── Group watchlists ───────────────────────────────────────────────────────────
+
+class GroupTicker(BaseModel):
+    ticker: str
+    name: str
+    added_by: str | None
+    added_by_user_id: UUID | None
+    added_at: str
+    sentiment_ready: bool
+
+
+class AddGroupTickerRequest(BaseModel):
+    ticker: str
