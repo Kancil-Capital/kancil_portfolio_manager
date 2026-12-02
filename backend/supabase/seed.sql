@@ -257,7 +257,9 @@ INSERT INTO authz.group_members (group_id, user_id, role) VALUES
   ('b2b2b2b2-0000-0000-0000-000000000002', '55555555-5555-5555-5555-555555555555', 'analyst');
 
 -- The analyst added NVDA, so ownership checks on /tickers have something to exercise
-UPDATE public.tracked_tickers SET added_by = 'analyst@kancil.test' WHERE ticker = 'NVDA';
+UPDATE public.tracked_tickers
+SET added_by = 'analyst@kancil.test', added_by_user_id = '22222222-2222-2222-2222-222222222222'
+WHERE ticker = 'NVDA';
 
 -- Group watchlists: NVDA is on both lists (one data pull), AAPL and ASML on one each
 INSERT INTO public.group_tickers (group_id, ticker, added_by_user_id, added_by) VALUES

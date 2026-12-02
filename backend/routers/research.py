@@ -19,8 +19,8 @@ import services.market_service as market_service
 import services.pead_service as pead_service
 import services.sentiment_service as sentiment_service
 from core import ticker_cache, ticker_quota
-from core.auth import get_current_user, verify_token
-from core.authz import load_principal
+from core.auth import verify_token
+from core.authz import Principal, load_principal, require_permission
 from core.config import settings
 from db.models import ArticleSummary, SentimentData, SentimentStatus, TickerDeepDive
 from workers.scheduler import trigger_ondemand_scrape
@@ -44,20 +44,23 @@ def _symbol(ticker: str) -> str:
     return symbol
 
 
-def _get_or_create_ticker(ticker: str, user: dict) -> dict:
+def _get_or_create_ticker(ticker: str, principal: Principal) -> dict:
     """
     Return the tracked_tickers row. If the ticker is new, insert it and trigger
-    the on-demand scrape. Adding a new ticker uses one of the caller's daily
-    slots (core/ticker_quota.py); when two requests add the same ticker at once,
-    only the one whose insert lands starts the scrape.
+    the on-demand scrape: that needs tickers.create, and uses one of the
+    caller's daily slots (core/ticker_quota.py). When two requests add the same
+    ticker at once, only the one whose insert lands starts the scrape.
     """
     tracked = db.get_tracked_ticker(ticker)
     if tracked:
         return tracked
 
-    user_id = user.get("sub")
-    if not user_id:
-        raise HTTPException(status_code=403, detail="Can't add a ticker without a user id")
+    if not principal.has("tickers.create"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"'{ticker}' isn't tracked yet, and adding tickers needs tickers.create",
+        )
+    user_id = str(principal.user_id)
 
     # New ticker — get metadata from yfinance (a typo 404s without using a slot)
     info = market_service.get_ticker_info(ticker)
@@ -77,12 +80,12 @@ def _get_or_create_ticker(ticker: str, user: dict) -> dict:
     sector = info.get("sector") or ""
     region = info.get("financialCurrency") or info.get("region") or ""
     country = info.get("country") or ""
-    added_by = user.get("email")
+    added_by = principal.email
 
     try:
         created = db.insert_tracked_ticker(
             ticker=ticker, name=name, sector=sector, region=region, country=country,
-            added_by=added_by,
+            added_by=added_by, added_by_user_id=user_id,
         )
     except Exception:
         ticker_quota.give_back(user_id)
@@ -113,10 +116,12 @@ def _get_or_create_ticker(ticker: str, user: dict) -> dict:
 
 
 @router.get("/{ticker}", response_model=TickerDeepDive, operation_id="getResearch")
-def get_research(ticker: str, user: dict = Depends(get_current_user)):
+def get_research(
+    ticker: str, principal: Principal = Depends(require_permission("research.read"))
+):
     ticker = _symbol(ticker)
 
-    tracked = _get_or_create_ticker(ticker, user)
+    tracked = _get_or_create_ticker(ticker, principal)
 
     name = tracked.get("name") or ticker
     sector = tracked.get("sector") or ""
@@ -192,7 +197,7 @@ def get_research(ticker: str, user: dict = Depends(get_current_user)):
     "/{ticker}/sentiment",
     response_model=SentimentData,
     operation_id="getTickerSentiment",
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(require_permission("research.read"))],
 )
 def get_ticker_sentiment(
     ticker: str,
@@ -210,7 +215,7 @@ def get_ticker_sentiment(
     "/{ticker}/sentiment-status",
     response_model=SentimentStatus,
     operation_id="getSentimentStatus",
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(require_permission("research.read"))],
 )
 def get_sentiment_status(ticker: str):
     ticker = _symbol(ticker)
@@ -234,7 +239,7 @@ def get_sentiment_status(ticker: str):
 
 # ── WebSocket scrape stream ────────────────────────────────────────────────────
 
-# The router has a global Depends(get_current_user) which does not apply to
+# HTTP dependencies (bearer token, require_permission) don't run on
 # WebSocket routes (FastAPI skips non-HTTP dependencies on WS endpoints).
 # The client authenticates in its first message instead. The token isn't put in
 # the URL, because URLs (query string included) end up in access logs.
