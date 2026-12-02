@@ -208,6 +208,8 @@ class TrackedTicker(BaseModel):
     status: str
     last_scraped: str | None
     sentiment_ready: bool
+    # Whether the caller may change this ticker's status or delete it
+    can_manage: bool = False
 
 
 class EpsRecord(BaseModel):

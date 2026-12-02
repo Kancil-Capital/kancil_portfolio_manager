@@ -1,76 +1,136 @@
 """
-PATCH and DELETE on /api/tickers/{ticker} share one rule: owner or admin (issue #12).
-The DB and the auth dependency are faked.
+PATCH and DELETE on /api/tickers/{ticker} (issues #12, #6): the user who added
+the ticker, by user id, while they still have tickers.create; or anyone with
+tickers.manage_any (admin, cio). Roles in the token are never read (see
+test_authz.py for a role a user gave themselves).
+
+Against local Supabase: seed.sql's NVDA was added by analyst@ and AAPL has no
+owner. restore_tickers puts both back after each test.
 """
 
+from uuid import UUID
+
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
+import db.supabase as db
 import routers.tickers as tickers
-from core.auth import get_current_user
+from core.authz import _parse_principal
+from tests.helpers import SEEDED_IDS, auth_header, client_for, make_token, token_for
 
-OWNER = {"email": "owner@kancil.test"}
-ADMIN = {"email": "admin@kancil.test", "app_metadata": {"role": "admin"}}
-OTHER = {"email": "other@kancil.test"}
-# user_metadata is editable by the user, so it must never grant admin
-SELF_PROMOTED = {"email": "sneaky@kancil.test", "user_metadata": {"role": "admin"}}
-NO_EMAIL = {"sub": "123"}
+ANALYST_ID = SEEDED_IDS["analyst"]
+
+
+@pytest.fixture(autouse=True)
+def _restore(restore_tickers):
+    """PATCH and DELETE change seed.sql's tickers; put them back afterwards."""
+
+
+def principal(name: str):
+    """A seeded user's principal, as the database reports it."""
+    return _parse_principal(db.get_principal(SEEDED_IDS[name]), f"{name}@kancil.test")
+
+
+def patch(name: str, ticker: str = "nvda"):
+    return client_for(tickers.router).patch(
+        f"/api/tickers/{ticker}", json={"status": "held"}, headers=auth_header(token_for(name)))
+
+
+def delete(name: str, ticker: str = "nvda"):
+    return client_for(tickers.router).delete(
+        f"/api/tickers/{ticker}", headers=auth_header(token_for(name)))
+
+
+# ── The rule ───────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name, allowed", [
+    ("analyst", True),    # added it
+    ("pm", False),        # same group, didn't add it
+    ("analyst2", False),
+    ("viewer", False),
+    ("admin", True),      # tickers.manage_any
+    ("cio", True),        # tickers.manage_any
+])
+def test_can_manage(name, allowed):
+    assert tickers._can_manage(db.get_tracked_ticker("NVDA"), principal(name)) is allowed
+
+
+def test_ownership_is_by_user_id_not_email():
+    # The pm's email on a row the analyst's account added: not the pm's
+    row = {"added_by": "pm@kancil.test", "added_by_user_id": ANALYST_ID}
+    assert tickers._can_manage(row, principal("pm")) is False
+    # An owner id stored as a UUID object matches too
+    assert tickers._can_manage({"added_by_user_id": UUID(ANALYST_ID)}, principal("analyst"))
+
+
+def test_ticker_with_no_owner_needs_manage_any():
+    aapl = db.get_tracked_ticker("AAPL")
+    assert aapl["added_by_user_id"] is None
+    assert tickers._can_manage(aapl, principal("analyst")) is False
+    assert tickers._can_manage(aapl, principal("cio")) is True
 
 
 @pytest.fixture
-def rows(monkeypatch):
-    rows = {"NVDA": {"ticker": "NVDA", "name": "Nvidia", "added_by": OWNER["email"],
-                     "status": "tracking"}}
-    monkeypatch.setattr(tickers.db, "get_tracked_ticker",
-                        lambda t: dict(rows[t]) if t in rows else None)
-    monkeypatch.setattr(tickers.db, "update_tracked_ticker", lambda t, **kw: rows[t].update(kw))
-    monkeypatch.setattr(tickers.db, "delete_tracked_ticker", lambda t: rows.pop(t))
-    monkeypatch.setattr(tickers.ticker_cache, "remove", lambda t: None)
-    return rows
+def analyst_demoted_to_viewer():
+    """The admin makes the analyst a Viewer in the database; undone afterwards."""
+    db.set_role(SEEDED_IDS["admin"], ANALYST_ID, "readonly")
+    yield
+    db.set_role(SEEDED_IDS["admin"], ANALYST_ID, "member")
 
 
-def client_as(user):
-    app = FastAPI()
-    app.include_router(tickers.router)
-    app.dependency_overrides[get_current_user] = lambda: user
-    return TestClient(app)
+def test_an_owner_demoted_to_viewer_loses_it(analyst_demoted_to_viewer):
+    r = patch("analyst")
+    assert r.status_code == 403
+    assert db.get_tracked_ticker("NVDA")["status"] == "tracking"
 
 
-@pytest.mark.parametrize("user, allowed", [
-    (OWNER, True), (ADMIN, True), (OTHER, False), (SELF_PROMOTED, False), (NO_EMAIL, False),
+# ── Endpoints ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name, expected", [
+    ("analyst", 200), ("admin", 200), ("cio", 200), ("pm", 403), ("analyst2", 403), ("viewer", 403),
 ])
-def test_can_manage(user, allowed):
-    assert tickers._can_manage({"added_by": OWNER["email"]}, user) is allowed
-
-
-def test_can_manage_ticker_with_no_owner():
-    assert tickers._can_manage({"added_by": None}, OTHER) is False
-    assert tickers._can_manage({"added_by": None}, NO_EMAIL) is False
-    assert tickers._can_manage({"added_by": None}, ADMIN) is True
-
-
-# TODO: once watchlist is scoped by group, this should return 404 instead of 403
-# to prevent data leak
-@pytest.mark.parametrize("user, expected", [
-    (OWNER, 200), (ADMIN, 200), (OTHER, 403), (SELF_PROMOTED, 403),
-])
-def test_patch_status(rows, user, expected):
-    r = client_as(user).patch("/api/tickers/nvda", json={"status": "held"})
+def test_patch_status(name, expected):
+    r = patch(name)
     assert r.status_code == expected
-    assert rows["NVDA"]["status"] == ("held" if expected == 200 else "tracking")
+    assert db.get_tracked_ticker("NVDA")["status"] == ("held" if expected == 200 else "tracking")
+    if expected == 200:
+        assert r.json()["can_manage"] is True
 
 
-@pytest.mark.parametrize("user, expected", [
-    (OWNER, 204), (ADMIN, 204), (OTHER, 403), (SELF_PROMOTED, 403),
+@pytest.mark.parametrize("name, expected", [
+    ("analyst", 204), ("admin", 204), ("cio", 204), ("pm", 403), ("analyst2", 403), ("viewer", 403),
 ])
-def test_delete(rows, user, expected):
-    r = client_as(user).delete("/api/tickers/NVDA")
-    assert r.status_code == expected
-    assert ("NVDA" in rows) is (expected == 403)
+def test_delete(name, expected):
+    assert delete(name).status_code == expected
+    assert (db.get_tracked_ticker("NVDA") is None) == (expected == 204)
 
 
-def test_unknown_ticker_is_404_not_403(rows):
-    assert client_as(OTHER).patch("/api/tickers/ZZZ", json={"status": "held"}).status_code == 404
-    assert client_as(OTHER).delete("/api/tickers/ZZZ").status_code == 404
+def test_unknown_ticker_is_404():
+    assert patch("cio", "zzzz").status_code == 404
+    assert delete("cio", "zzzz").status_code == 404
 
+
+def test_without_research_read_nothing_is_reachable(monkeypatch):
+    # Every real role has research.read, so the lookup is replaced for this one
+    monkeypatch.setattr(db, "get_principal", lambda uid: {
+        "user_id": uid, "role": "readonly", "permissions": [], "groups": []})
+    client = client_for(tickers.router)
+    headers = auth_header(make_token())
+    assert client.get("/api/tickers", headers=headers).status_code == 403
+    r = client.patch("/api/tickers/nvda", json={"status": "held"}, headers=headers)
+    assert r.status_code == 403
+    assert db.get_tracked_ticker("NVDA")["status"] == "tracking"
+
+
+# ── The list says what the caller can do ───────────────────────────────────────
+
+@pytest.mark.parametrize("name, can_manage_nvda, can_manage_aapl", [
+    ("analyst", True, False), ("pm", False, False), ("viewer", False, False),
+    ("cio", True, True), ("admin", True, True),
+])
+def test_list_reports_can_manage(name, can_manage_nvda, can_manage_aapl):
+    r = client_for(tickers.router).get("/api/tickers", headers=auth_header(token_for(name)))
+    assert r.status_code == 200
+    rows = {t["ticker"]: t for t in r.json()}
+    assert rows["NVDA"]["can_manage"] is can_manage_nvda
+    assert rows["AAPL"]["can_manage"] is can_manage_aapl
+    assert "added_by_user_id" not in rows["NVDA"]
