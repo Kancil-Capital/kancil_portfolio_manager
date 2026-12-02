@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "bun test",
     "openapi": "cd ../backend && uv run python scripts/export_openapi.py",
     "generate": "bun run openapi && orval --config orval.config.ts"
   },
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/bun": "1.2.17",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
