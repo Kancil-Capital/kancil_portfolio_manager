@@ -434,6 +434,7 @@ export interface TrackedTicker {
   status: string;
   last_scraped: string | null;
   sentiment_ready: boolean;
+  can_manage?: boolean;
 }
 
 export type UpdateTickerRequestStatus = typeof UpdateTickerRequestStatus[keyof typeof UpdateTickerRequestStatus];

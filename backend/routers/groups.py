@@ -200,7 +200,8 @@ def add_group_ticker(
         # way the research page does (one data pull, however many groups add it)
         if not principal.has("tickers.create"):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing permission: tickers.create")
-        tracked = _get_or_create_ticker(symbol, added_by=principal.email)
+        # Same rules as the research page: tickers.create, the daily cap, owner by id
+        tracked = _get_or_create_ticker(symbol, principal)
 
     row = db.add_group_ticker(str(group_id), symbol, str(principal.user_id), principal.email)
     if row is None:

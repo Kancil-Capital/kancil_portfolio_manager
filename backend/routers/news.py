@@ -6,13 +6,13 @@ GET /api/news?ticker=&sentiment=&source=&limit=20&offset=0
 from fastapi import APIRouter, Depends, Query
 
 import db.supabase as db
-from core.auth import get_current_user
+from core.authz import require_permission
 from db.models import ArticleWithTickers, NewsResponse
 
 router = APIRouter(
     prefix="/api/news",
     tags=["news"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(require_permission("research.read"))],
 )
 
 
