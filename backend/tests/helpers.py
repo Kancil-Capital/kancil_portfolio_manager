@@ -5,7 +5,8 @@ Run `make db-reset` after switching branches so the schema and seed match.
 
 - `token_for(name)` logs in as a seed.sql user (e.g. "analyst" for
   analyst@kancil.test) through local Supabase Auth and returns a real access
-  token. Tokens are cached for the test session.
+  token. Tokens are cached for the test session; `login(name)` always logs in
+  afresh (e.g. after changing the user's metadata).
 - `make_token(...)` signs a token by hand with the local JWT secret, for the
   tokens Supabase would never issue: expired, wrong key, wrong audience.
 - `client_for(*routers)` builds a bare app from only the given routers. It
@@ -36,16 +37,23 @@ SEED_PASSWORD = "kancil-local-dev"
 
 # seed.sql users: name (the part before @kancil.test) -> user id
 SEEDED_IDS = {
-    "admin": "11111111-1111-1111-1111-111111111111",
-    "analyst": "22222222-2222-2222-2222-222222222222",
+    "admin": "11111111-1111-1111-1111-111111111111",     # admin (CTO)
+    "analyst": "22222222-2222-2222-2222-222222222222",   # member, Alpha analyst
+    "cio": "33333333-3333-3333-3333-333333333333",       # cio
+    "pm": "44444444-4444-4444-4444-444444444444",        # member, Alpha PM
+    "analyst2": "55555555-5555-5555-5555-555555555555",  # member, Beta analyst
+    "viewer": "66666666-6666-6666-6666-666666666666",    # readonly
 }
+
+# seed.sql groups
+ALPHA_ID = "a1a1a1a1-0000-0000-0000-000000000001"
+BETA_ID = "b2b2b2b2-0000-0000-0000-000000000002"
 
 
 # ── Tokens ─────────────────────────────────────────────────────────────────────
 
-@functools.cache
-def token_for(name: str) -> str:
-    """A real access token for a seed.sql user, from local Supabase Auth."""
+def login(name: str) -> str:
+    """Log in as a seed.sql user through local Supabase Auth; returns the access token."""
     r = httpx.post(
         f"{settings.supabase_url}/auth/v1/token",
         params={"grant_type": "password"},
@@ -55,6 +63,12 @@ def token_for(name: str) -> str:
     )
     r.raise_for_status()
     return r.json()["access_token"]
+
+
+@functools.cache
+def token_for(name: str) -> str:
+    """A real access token for a seed.sql user, cached for the test session."""
+    return login(name)
 
 
 def make_token(
