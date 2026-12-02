@@ -5,11 +5,14 @@ Before any test runs, this checks that settings point at a local Supabase and
 that it's up, so a test can never write to production.
 """
 
+from collections.abc import Iterator
 from urllib.parse import urlparse
 
 import httpx
 import pytest
 
+import db.supabase as db
+from core import authz
 from core.config import settings
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
@@ -32,3 +35,26 @@ def pytest_sessionstart(session):
     except httpx.HTTPError as e:
         pytest.exit(f"Local Supabase isn't reachable at {url} ({e}). Run `make db-start`.",
                     returncode=2)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_principal_cache() -> Iterator[None]:
+    """No test sees a principal another test cached (core.authz keeps them 30 s)."""
+    authz.clear_principal_cache()
+    yield
+    authz.clear_principal_cache()
+
+
+@pytest.fixture
+def principal_lookups(monkeypatch) -> list[str]:
+    """Records every user id core.authz looks up in the database, in order.
+    The lookups still go to the real get_principal."""
+    calls: list[str] = []
+    real = db.get_principal
+
+    def spy(user_id: str) -> dict:
+        calls.append(user_id)
+        return real(user_id)
+
+    monkeypatch.setattr(db, "get_principal", spy)
+    return calls

@@ -74,6 +74,19 @@ def get_all_tracked_tickers(exclude_untracked: bool = True) -> list[dict]:
     return query.execute().data or []
 
 
+# ── authz ──────────────────────────────────────────────────────────────────────
+
+def get_principal(user_id: str) -> dict:
+    """Role, permissions and groups for one user (public.get_principal RPC).
+
+    Errors propagate: core.authz must fail closed, never fall back to a role.
+    """
+    data = get_client().rpc("get_principal", {"p_user": user_id}).execute().data
+    if not isinstance(data, dict):
+        raise ValueError("get_principal returned no principal")
+    return data
+
+
 # ── sentiments RPC ─────────────────────────────────────────────────────────────
 
 def get_sentiments_rpc(
