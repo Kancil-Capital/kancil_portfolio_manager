@@ -104,6 +104,72 @@ def get_sentiments_rpc(
         return []
 
 
+# ── keyword search ─────────────────────────────────────────────────────────────
+
+# PostgREST returns at most `max_rows` (1000) rows per request, without an error,
+# so the keyword-search queries read in pages. ROW_CAP stops a runaway query.
+PAGE_SIZE = 1000
+ROW_CAP = 50_000
+
+
+def _fetch_all_pages(build_query, what: str) -> list[dict]:
+    """Run build_query() page by page until an empty page or ROW_CAP rows.
+    build_query must return a query with a fixed order, so pages don't overlap.
+    Stops on an empty page rather than a short one, so a server whose max_rows is
+    below PAGE_SIZE still returns every row."""
+    rows: list[dict] = []
+    while True:
+        page = build_query().range(len(rows), len(rows) + PAGE_SIZE - 1).execute().data or []
+        if not page:
+            return rows
+        rows.extend(page)
+        if len(rows) >= ROW_CAP:
+            log.warning(f"{what}: stopped at {ROW_CAP} rows; results are truncated")
+            return rows[:ROW_CAP]
+
+
+def search_articles(q: str, start: datetime, end: datetime) -> list[dict]:
+    """Every (article, affected) pair for stored articles matching q in [start, end],
+    from the search_articles RPC. Rows: article_id, title, url, source, a_timestamp,
+    affected, score, confidence, rank, title_match. Errors propagate: an empty list
+    always means "no matches", never "the query failed"."""
+    params = {"q": q, "start_ts": start.isoformat(), "end_ts": end.isoformat()}
+    return _fetch_all_pages(
+        lambda: get_client().rpc("search_articles", params)
+        .order("article_id").order("affected"),
+        "search_articles",
+    )
+
+
+def get_sentiment_rows(affected: list[str], start: datetime, end: datetime) -> list[dict]:
+    """Every sentiment row for the given affected values on articles in [start, end],
+    as {article_id, affected, score, confidence, timestamp}. Unlike get_sentiments_rpc,
+    an article naming several of them gives one row for each."""
+    if not affected:
+        return []
+    rows = _fetch_all_pages(
+        lambda: get_client()
+        .table("sentiments")
+        .select("article_id, affected, score, confidence, articles!inner(timestamp)")
+        .in_("affected", affected)
+        .gte("articles.timestamp", start.isoformat())
+        .lte("articles.timestamp", end.isoformat())
+        .order("article_id")
+        .order("affected"),
+        "get_sentiment_rows",
+    )
+    return [
+        {
+            "article_id": row["article_id"],
+            "affected": row["affected"],
+            "score": row["score"],
+            "confidence": row["confidence"],
+            "timestamp": (row.get("articles") or {}).get("timestamp"),
+        }
+        for row in rows
+    ]
+
+
 # ── articles (for news feed) ───────────────────────────────────────────────────
 
 def get_articles_paginated(
