@@ -141,9 +141,9 @@ def get_sentiment_data(
 
     # Normalise column names (RPC aliases a_timestamp for article timestamp)
     if "a_timestamp" in df.columns:
-        df["timestamp"] = pd.to_datetime(df["a_timestamp"])
+        df["timestamp"] = pd.to_datetime(df["a_timestamp"], format = "ISO8601", utc = True)
     elif "timestamp" in df.columns:
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        df["timestamp"] = pd.to_datetime(df["timestamp"], format = "ISO8601", utc = True)
     else:
         return None
 
