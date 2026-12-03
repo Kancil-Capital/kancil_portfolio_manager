@@ -4,6 +4,38 @@
  * Kancil Portfolio Manager API
  * OpenAPI spec version: 0.1.0
  */
+/**
+ * ticker: a tracked ticker; sector/region: a model label; other: anything else, including untracked tickers
+ */
+export type ArticleSentimentKind = typeof ArticleSentimentKind[keyof typeof ArticleSentimentKind];
+
+
+export const ArticleSentimentKind = {
+  ticker: 'ticker',
+  sector: 'sector',
+  region: 'region',
+  other: 'other',
+} as const;
+
+export interface ArticleSentiment {
+  affected: string;
+  /** ticker: a tracked ticker; sector/region: a model label; other: anything else, including untracked tickers */
+  kind: ArticleSentimentKind;
+  score: number;
+  confidence: number;
+}
+
+export interface ArticleHit {
+  id: string;
+  title: string;
+  url: string;
+  source: string;
+  timestamp: string;
+  /** The query matches the title, not only the body */
+  title_match: boolean;
+  sentiments: ArticleSentiment[];
+}
+
 export interface ArticleSummary {
   id: string;
   title: string;
@@ -44,6 +76,13 @@ export interface CalendarResponse {
   events: CalendarEvent[];
 }
 
+export interface DailyMatchCount {
+  /** UTC date, YYYY-MM-DD */
+  date: string;
+  /** Distinct matching articles published that day */
+  count: number;
+}
+
 export interface EarningsHistoryItem {
   date: string;
   eps_surprise: number | null;
@@ -68,6 +107,88 @@ export interface HTTPValidationError {
 export interface KeywordCount {
   word: string;
   count: number;
+}
+
+export type KeywordSearchResponseMatchType = typeof KeywordSearchResponseMatchType[keyof typeof KeywordSearchResponseMatchType];
+
+
+export const KeywordSearchResponseMatchType = {
+  theme: 'theme',
+  sector: 'sector',
+} as const;
+
+export interface ThemeTickerRow {
+  ticker: string;
+  name: string;
+  /** Matching articles that name this ticker */
+  match_count: number;
+  /** Mean sentiment for this ticker in matching articles */
+  mean_in_matches: number;
+  /** Mean sentiment for this ticker in its other articles in the window; null when it has none */
+  mean_in_other_news: number | null;
+  other_news_count: number;
+  /** mean_in_matches - mean_in_other_news. Descriptive, not a price signal */
+  gap: number | null;
+  /** Mean confidence of the matching rows */
+  avg_confidence: number;
+  /** Ticker's first scrape hasn't finished (sentiment_ready false) */
+  pending: boolean;
+}
+
+export type RelatedEntityKind = typeof RelatedEntityKind[keyof typeof RelatedEntityKind];
+
+
+export const RelatedEntityKind = {
+  sector: 'sector',
+  region: 'region',
+} as const;
+
+export interface RelatedEntity {
+  /** Model sector or region label, e.g. Technology, China */
+  name: string;
+  kind: RelatedEntityKind;
+  match_count: number;
+  mean: number;
+}
+
+export interface SectorSummary {
+  /** The yfinance sectors searched (tracked_tickers.sector) */
+  sectors: string[];
+  /** The sentiment model's label for this sector; null when it has none */
+  model_label: string | null;
+  /** Articles the model tagged with model_label */
+  article_count: number;
+  mean: number | null;
+}
+
+export interface SectorTickerRow {
+  ticker: string;
+  name: string;
+  mean: number | null;
+  avg_confidence: number | null;
+  article_count: number;
+  /** Mean of the last 7 days minus mean of the 7 days before; null if either is empty */
+  trend_7d: number | null;
+  /** This ticker's mean minus the mean of the sector's other tickers with data */
+  vs_sector: number | null;
+  pending: boolean;
+}
+
+export interface KeywordSearchResponse {
+  query: string;
+  match_type: KeywordSearchResponseMatchType;
+  days: number;
+  min_confidence: number;
+  /** Most recent scrape of any tracked ticker (max last_scraped) */
+  last_updated: string | null;
+  /** Distinct matching articles in the window, whatever their confidence. Sector view: articles naming the sector's tickers or its model label */
+  total_matches: number;
+  tickers: ThemeTickerRow[];
+  related: RelatedEntity[];
+  daily: DailyMatchCount[];
+  articles: ArticleHit[];
+  sector: SectorSummary | null;
+  sector_rows: SectorTickerRow[];
 }
 
 export interface LagCorrelation {
@@ -253,6 +374,33 @@ limit?: number;
  */
 offset?: number;
 };
+
+export type SearchSentimentKeywordParams = {
+/**
+ * Sector name, or a topic in web-search syntax: "quoted phrase", -exclude, OR
+ * @minLength 1
+ * @maxLength 100
+ */
+q: string;
+/**
+ * Window in days
+ */
+days?: SearchSentimentKeywordDays;
+/**
+ * @minimum 0
+ * @maximum 1
+ */
+min_confidence?: number;
+};
+
+export type SearchSentimentKeywordDays = typeof SearchSentimentKeywordDays[keyof typeof SearchSentimentKeywordDays];
+
+
+export const SearchSentimentKeywordDays = {
+  NUMBER_7: 7,
+  NUMBER_30: 30,
+  NUMBER_90: 90,
+} as const;
 
 export type HealthApiHealthGet200 = { [key: string]: unknown };
 
