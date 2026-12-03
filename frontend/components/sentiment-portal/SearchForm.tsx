@@ -35,7 +35,7 @@ export function SearchForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3" role="search">
       <label
-        htmlFor="keyword-search-q"
+        htmlFor="sentiment-portal-q"
         className="text-xs font-medium uppercase tracking-widest"
         style={{ color: "#6b7280" }}
       >
@@ -48,7 +48,7 @@ export function SearchForm({
         >
           <Search size={14} style={{ color: "#6b7280" }} aria-hidden />
           <input
-            id="keyword-search-q"
+            id="sentiment-portal-q"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -56,17 +56,17 @@ export function SearchForm({
             maxLength={100}
             autoComplete="off"
             className="h-[44px] flex-1 bg-transparent text-sm text-white outline-none placeholder:text-[#4b5563]"
-            aria-describedby="keyword-search-help"
+            aria-describedby="sentiment-portal-help"
             autoFocus={!initialQuery}
           />
         </div>
 
         <div className="flex flex-col gap-1">
-          <label htmlFor="keyword-search-days" className="text-[10px] uppercase tracking-widest" style={{ color: "#6b7280" }}>
+          <label htmlFor="sentiment-portal-days" className="text-[10px] uppercase tracking-widest" style={{ color: "#6b7280" }}>
             Window
           </label>
           <select
-            id="keyword-search-days"
+            id="sentiment-portal-days"
             value={days}
             onChange={(e) => onDaysChange(Number(e.target.value) as SearchSentimentKeywordDays)}
             className={selectClass}
@@ -80,15 +80,15 @@ export function SearchForm({
         </div>
 
         <div className="flex flex-col gap-1">
-          <label htmlFor="keyword-search-conf" className="text-[10px] uppercase tracking-widest" style={{ color: "#6b7280" }}>
+          <label htmlFor="sentiment-portal-conf" className="text-[10px] uppercase tracking-widest" style={{ color: "#6b7280" }}>
             Confidence
           </label>
           <select
-            id="keyword-search-conf"
+            id="sentiment-portal-conf"
             value={conf}
             onChange={(e) => onConfChange(Number(e.target.value))}
             className={selectClass}
-            aria-describedby="keyword-search-conf-help"
+            aria-describedby="sentiment-portal-conf-help"
           >
             {CONFIDENCE_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -108,13 +108,13 @@ export function SearchForm({
       </div>
 
       <div className="flex flex-col gap-1 text-[11px]" style={{ color: "#6b7280" }}>
-        <p id="keyword-search-help">
+        <p id="sentiment-portal-help">
           Use <span className="font-mono" style={{ color: "#9ca3af" }}>&quot;quotes&quot;</span> for an
           exact phrase and <span className="font-mono" style={{ color: "#9ca3af" }}>-word</span> to
           exclude, e.g. <span className="font-mono" style={{ color: "#9ca3af" }}>&quot;AI chips&quot; -nvidia</span>.
           A tracked ticker or company name opens its research page; a sector name shows the sector.
         </p>
-        <p id="keyword-search-conf-help">
+        <p id="sentiment-portal-conf-help">
           Confidence filters the sentiment tags behind the numbers, not which articles match.
           Sector and region tags rarely pass 0.50, so stricter settings mostly keep ticker tags.
         </p>

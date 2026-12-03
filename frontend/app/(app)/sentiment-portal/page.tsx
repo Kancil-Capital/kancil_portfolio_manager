@@ -4,20 +4,20 @@ import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSearchSentimentKeyword } from "@/lib/generated/sentiment/sentiment";
 import { useListTickers } from "@/lib/generated/tickers/tickers";
-import { BlankState, EmptyState, ErrorState } from "@/components/keyword-search/EmptyState";
-import { DataFreshness, ResultsSkeleton } from "@/components/keyword-search/parts";
-import { SearchForm } from "@/components/keyword-search/SearchForm";
-import { SectorResults } from "@/components/keyword-search/SectorResults";
-import { ThemeResults } from "@/components/keyword-search/ThemeResults";
+import { BlankState, EmptyState, ErrorState } from "@/components/sentiment-portal/EmptyState";
+import { DataFreshness, ResultsSkeleton } from "@/components/sentiment-portal/parts";
+import { SearchForm } from "@/components/sentiment-portal/SearchForm";
+import { SectorResults } from "@/components/sentiment-portal/SectorResults";
+import { ThemeResults } from "@/components/sentiment-portal/ThemeResults";
 import {
   findTicker,
   readSearchState,
   searchHref,
   type SearchState,
-} from "@/components/keyword-search/searchState";
+} from "@/components/sentiment-portal/searchState";
 import { Skeleton } from "@/components/ui/Skeleton";
 
-function KeywordSearch() {
+function SentimentPortal() {
   const router = useRouter();
   // The search lives in the URL (q, days, conf), so it can be shared and survives refresh
   const state = readSearchState(useSearchParams());
@@ -111,11 +111,11 @@ function PageFallback() {
   );
 }
 
-export default function KeywordSearchPage() {
+export default function SentimentPortalPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold tracking-tight text-white">Keyword Search</h2>
+        <h2 className="text-xl font-semibold tracking-tight text-white">Sentiment Portal</h2>
         <p className="text-sm" style={{ color: "#9ca3af" }}>
           Which tracked stocks appear in stored news about a topic, and how a sector&apos;s
           stocks compare.
@@ -123,7 +123,7 @@ export default function KeywordSearchPage() {
       </div>
       {/* useSearchParams needs a Suspense boundary, or the production build fails */}
       <Suspense fallback={<PageFallback />}>
-        <KeywordSearch />
+        <SentimentPortal />
       </Suspense>
     </div>
   );

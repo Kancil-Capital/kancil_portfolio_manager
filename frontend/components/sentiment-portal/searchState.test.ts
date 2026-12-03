@@ -70,13 +70,13 @@ describe("nameWords", () => {
   });
 });
 
-describe("URL state", () => {
+describe("Sentiment Portal URL state", () => {
   const params = (s: string) => new URLSearchParams(s);
 
   test("round-trips through the URL", () => {
     const state = { q: '"AI chips" -nvidia', days: 90 as const, conf: 0.5 };
     const href = searchHref(state);
-    expect(href.startsWith("/keyword-search?")).toBe(true);
+    expect(href.startsWith("/sentiment-portal?")).toBe(true);
     expect(readSearchState(params(href.split("?")[1]))).toEqual(state);
   });
 

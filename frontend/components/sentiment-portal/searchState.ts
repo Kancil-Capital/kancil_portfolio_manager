@@ -1,4 +1,4 @@
-// Pure logic for the keyword search page: which queries open a research page, and
+// Pure logic for the Sentiment Portal page: which queries open a research page, and
 // how the search is kept in the URL. No React here, so it can be unit-tested.
 
 import type { SearchSentimentKeywordDays } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
@@ -47,7 +47,7 @@ export function searchHref(state: SearchState): string {
     days: String(state.days),
     conf: String(state.conf),
   });
-  return `/keyword-search?${params}`;
+  return `/sentiment-portal?${params}`;
 }
 
 // Words that end company names but that nobody types when searching for one

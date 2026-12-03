@@ -11,7 +11,7 @@ const navItems = [
   { label: "Research", href: "/research", icon: BarChart2 },
   { label: "Calendar", href: "/calendar", icon: Calendar },
   { label: "News", href: "/news", icon: Newspaper },
-  { label: "Keyword Search", href: "/keyword-search", icon: TextSearch },
+  { label: "Sentiment Portal", href: "/sentiment-portal", icon: TextSearch },
   { label: "Tickers", href: "/tickers", icon: List },
 ];
 
