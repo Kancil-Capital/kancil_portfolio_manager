@@ -15,11 +15,12 @@ log = logging.getLogger(__name__)
 
 scheduler = BackgroundScheduler(timezone="UTC")
 
-# Daily sentiment pipeline — 07:00 UTC (before US market open)
+# Daily sentiment pipeline — 22:00 UTC, after the US close (21:00 UTC in winter,
+# 20:00 UTC in summer), so each run includes that day's session news
 scheduler.add_job(
     func=run_daily_sentiment_pipeline,
     trigger="cron",
-    hour=7,
+    hour=22,
     minute=0,
     id="daily_sentiment",
     replace_existing=True,
@@ -30,7 +31,7 @@ scheduler.add_job(
 def start_scheduler() -> None:
     if not scheduler.running:
         scheduler.start()
-        log.info("APScheduler started (daily_sentiment @ 07:00 UTC)")
+        log.info("APScheduler started (daily_sentiment @ 22:00 UTC)")
 
 
 def stop_scheduler() -> None:
