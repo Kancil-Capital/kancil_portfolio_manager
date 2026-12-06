@@ -1,0 +1,115 @@
+import type {
+  CompanyResult,
+  FilterResult,
+  ScreenerRun,
+} from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
+
+// ── Colours (from the design prototype) ────────────────────────────────────────
+
+const BUILT_IN_PATHWAYS: Record<string, string> = {
+  quality: "#a78bfa", value: "#34d399", growth: "#60a5fa", turnaround: "#fbbf24",
+};
+const CUSTOM_PATHWAYS = ["#f472b6", "#22d3ee", "#a3e635", "#fb923c"];
+
+export function pathwayColor(id: string, index = 0): string {
+  return BUILT_IN_PATHWAYS[id] ?? CUSTOM_PATHWAYS[index % CUSTOM_PATHWAYS.length];
+}
+
+// A stable colour per industry for the ticker avatars
+const AVATARS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9"];
+export function industryColor(industry: string | null): string {
+  let h = 0;
+  for (const ch of industry ?? "") h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATARS[h % AVATARS.length];
+}
+
+// ── Numbers ────────────────────────────────────────────────────────────────────
+
+const USD_SIZES: [number, string][] = [[1e12, "tn"], [1e9, "bn"], [1e6, "m"]];
+
+// Same rules as the backend's engine.format_value, so the page and the reasons agree
+export function formatMetric(value: number | null | undefined, unit: string): string {
+  if (value === null || value === undefined) return "n/a";
+  switch (unit) {
+    case "usd": {
+      const size = USD_SIZES.find(([s]) => Math.abs(value) >= s);
+      return size
+        ? `$${(value / size[0]).toFixed(1)}${size[1]}`
+        : `$${Math.round(value).toLocaleString("en-US")}`;
+    }
+    case "pct":
+      return `${(value * 100).toFixed(1)}%`;
+    case "pp":
+      return `${value >= 0 ? "+" : ""}${(value * 100).toFixed(1)}pp`;
+    case "x":
+      return `${value.toFixed(1)}x`;
+    case "num":
+      return value.toFixed(2);
+    case "years":
+      return `${value.toFixed(1)} yrs`;
+    case "flag":
+      return value >= 1 ? "yes" : "no";
+    default:
+      return String(value);
+  }
+}
+
+export function regionLabel(region: string): string {
+  return region === "gb" ? "UK" : region.toUpperCase();
+}
+
+// ── Steps ──────────────────────────────────────────────────────────────────────
+
+export const STEPS = [
+  { key: "investability", n: 1, label: "Market investability", color: "#3987e5",
+    question: "Can the fund realistically hold it?",
+    description: "Basic hygiene: can the fund actually buy and sell it? These gates rarely change between cycles." },
+  { key: "history", n: 2, label: "Historical eligibility", color: "#199e70",
+    question: "Is there enough history to analyse it?",
+    description: "Is there enough reliable history to judge the business? Short histories are flagged, not punished." },
+  { key: "pathways", n: 3, label: "Factor pathways", color: "#9085e9",
+    question: "Which investment philosophy are we pursuing?",
+    description: "Pick the philosophies to pursue. A company makes the shortlist if it fits any one of them." },
+  { key: "shortlist", n: 4, label: "Research shortlist", color: "#c98500",
+    question: "Which companies are worth researching, and why?",
+    description: "Companies worth researching, with the reasons they qualified. Not buy or sell recommendations." },
+] as const;
+
+export type StepKey = (typeof STEPS)[number]["key"];
+
+export function isStep(key: string): key is StepKey {
+  return STEPS.some((s) => s.key === key);
+}
+
+// ── Results ────────────────────────────────────────────────────────────────────
+
+export const memberPathways = (c: CompanyResult) => c.pathways.filter((p) => p.status === "member");
+
+// Flags that count: both stages, and the pathways the company qualifies through
+export function flagsOf(c: CompanyResult): FilterResult[] {
+  return [...c.stage1, ...c.stage2, ...memberPathways(c).flatMap((p) => p.results)]
+    .filter((r) => r.effect === "flag");
+}
+
+// Where a company leaves the screen: stage 1, 2, 3 (no pathway), or 0 if shortlisted
+export function stageOut(c: CompanyResult): 0 | 1 | 2 | 3 {
+  if (c.stage1_status === "excluded") return 1;
+  if (c.stage2_status === "excluded") return 2;
+  return c.shortlisted ? 0 : 3;
+}
+
+export function stepCounts(run: ScreenerRun): Record<StepKey, { count: number; detail: string }> {
+  const all = run.companies;
+  const investable = all.filter((c) => stageOut(c) !== 1);
+  const eligible = all.filter((c) => c.eligible);
+  const shortlist = all.filter((c) => c.shortlisted);
+  const flagged = eligible.filter((c) => c.stage2.some((r) => r.effect === "flag")).length;
+  return {
+    investability: { count: investable.length, detail: `−${all.length - investable.length} excluded` },
+    history: { count: eligible.length,
+      detail: `−${investable.length - eligible.length} excluded · ${flagged} flagged` },
+    pathways: { count: shortlist.length, detail: `${eligible.length - shortlist.length} match no pathway` },
+    shortlist: { count: shortlist.length,
+      detail: `${shortlist.filter((c) => flagsOf(c).length > 0).length} with flags` },
+  };
+}
