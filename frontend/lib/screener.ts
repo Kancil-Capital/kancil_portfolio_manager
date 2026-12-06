@@ -1,6 +1,7 @@
 import type {
   CompanyResult,
   FilterResult,
+  ScreenerConfigInput,
   ScreenerRun,
 } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 
@@ -171,4 +172,52 @@ export function nearMisses(run: ScreenerRun) {
       return best ? [{ company: c, pathway: best.pathway, reasons: best.blocks.map((r) => r.reason).join("; ") }] : [];
     })
     .sort((a, b) => a.reasons.split("; ").length - b.reasons.split("; ").length);
+}
+
+// ── Shortlist table ────────────────────────────────────────────────────────────
+
+type Cond = { op?: string; threshold?: number | [number, number] | null; mode?: string; enabled?: boolean };
+
+// The first active pathway condition on a metric, for the table's pass / fail tint
+export function conditionFor(config: ScreenerConfigInput, metric: string) {
+  for (const p of config.pathways) {
+    if (p.enabled === false) continue;
+    const f = p.conditions.find((c) => c.metric === metric && c.enabled !== false && c.mode !== "desc");
+    if (f) return { filter: f, pathway: p };
+  }
+  return null;
+}
+
+export function passes(value: number, f: Cond): boolean {
+  const t = f.threshold;
+  if (t === null || t === undefined) return true;
+  if (Array.isArray(t)) return value >= t[0] && value <= t[1];
+  return f.op === "<=" ? value <= t : value >= t;
+}
+
+export type SortKey = "ticker" | "pathways" | "flags" | string; // or a metric key
+
+// Missing values sort last whichever way the column is sorted
+export function sortCompanies(list: CompanyResult[], key: SortKey, dir: 1 | -1): CompanyResult[] {
+  const value = (c: CompanyResult): number | string | null =>
+    key === "ticker" ? c.ticker
+      : key === "pathways" ? memberPathways(c).length * 10 - flagsOf(c).length * 0.1
+        : key === "flags" ? flagsOf(c).length
+          : (c.metrics[key] ?? null);
+  return [...list].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (x === null) return y === null ? 0 : 1;
+    if (y === null) return -1;
+    return (x > y ? 1 : x < y ? -1 : 0) * dir;
+  });
+}
+
+export function toCsv(list: CompanyResult[], metrics: string[]): string {
+  const cell = (v: unknown) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const rows = list.map((c) => [c.ticker, c.name, c.industry ?? "", regionLabel(c.region),
+    ...metrics.map((m) => c.metrics[m] ?? ""), memberPathways(c).map((p) => p.label).join("; "),
+    flagsOf(c).length]);
+  return [["ticker", "name", "industry", "region", ...metrics, "pathways", "flags"], ...rows]
+    .map((r) => r.map(cell).join(",")).join("\n");
 }
