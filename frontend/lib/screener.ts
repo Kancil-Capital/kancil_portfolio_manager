@@ -113,3 +113,38 @@ export function stepCounts(run: ScreenerRun): Record<StepKey, { count: number; d
       detail: `${shortlist.filter((c) => flagsOf(c).length > 0).length} with flags` },
   };
 }
+
+// ── Stage pages ────────────────────────────────────────────────────────────────
+
+export interface Counts { pass: number; fail: number; unknown: number }
+
+// Every filter is evaluated on every company, so these don't depend on filter order
+export function countFilter(run: ScreenerRun, filterId: string): Counts {
+  const counts = { pass: 0, fail: 0, unknown: 0 };
+  for (const c of run.companies) {
+    const r = [...c.stage1, ...c.stage2, ...c.pathways.flatMap((p) => p.results)]
+      .find((x) => x.filter_id === filterId);
+    if (!r) continue;
+    if (r.outcome === "FAIL") counts.fail += 1;
+    else if (r.outcome === "UNKNOWN") counts.unknown += 1;
+    else counts.pass += 1;
+  }
+  return counts;
+}
+
+export function reasons(results: FilterResult[], effect: FilterResult["effect"]): string {
+  return results.filter((r) => r.effect === effect).map((r) => r.reason).join("; ");
+}
+
+// Stage 1 sees the whole universe; stage 2 sees what stage 1 kept
+export function stageLists(run: ScreenerRun, stage: 1 | 2) {
+  const of = (c: CompanyResult) => (stage === 1 ? c.stage1 : c.stage2);
+  const input = run.companies.filter((c) => stage === 1 || stageOut(c) !== 1);
+  const kept = input.filter((c) => stageOut(c) !== stage);
+  return {
+    input, kept,
+    removed: input.filter((c) => stageOut(c) === stage),
+    flagged: kept.filter((c) => of(c).some((r) => r.effect === "flag")),
+    resultsOf: of,
+  };
+}

@@ -5,12 +5,15 @@ import type {
   ScreenerRun,
 } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 import {
+  countFilter,
   flagsOf,
   formatMetric,
   industryColor,
   isStep,
   pathwayColor,
+  reasons,
   regionLabel,
+  stageLists,
   stageOut,
   stepCounts,
 } from "./screener";
@@ -93,4 +96,31 @@ test("stepCounts follows the funnel", () => {
     [2, "1 match no pathway"],
     [2, "1 with flags"],
   ]);
+});
+
+describe("stage pages", () => {
+  const failed = (id: string, effect: FilterResult["effect"], outcome: FilterResult["outcome"] = "FAIL") =>
+    result(effect, { filter_id: id, outcome, reason: `${id} failed` });
+  const companies = [
+    company("A"),
+    company("B", { ...OUT1, stage1: [failed("cap", "exclude")] }),
+    company("C", { stage2: [failed("years", "flag"), failed("reports", "flag", "UNKNOWN")] }),
+  ];
+
+  test("countFilter counts one filter's outcomes across every company", () => {
+    expect(countFilter(run(companies), "cap")).toEqual({ pass: 0, fail: 1, unknown: 0 });
+    expect(countFilter(run(companies), "reports")).toEqual({ pass: 0, fail: 0, unknown: 1 });
+    expect(countFilter(run(companies), "x")).toEqual({ pass: 3, fail: 0, unknown: 0 });
+  });
+
+  test("stage 1 sees everyone; stage 2 only what stage 1 kept", () => {
+    const one = stageLists(run(companies), 1);
+    expect([one.input.length, one.removed.map((c) => c.ticker), one.kept.length]).toEqual([3, ["B"], 2]);
+    const two = stageLists(run(companies), 2);
+    expect([two.input.length, two.flagged.map((c) => c.ticker)]).toEqual([2, ["C"]]);
+  });
+
+  test("reasons joins the results with one effect", () => {
+    expect(reasons(companies[2].stage2, "flag")).toBe("years failed; reports failed");
+  });
 });
