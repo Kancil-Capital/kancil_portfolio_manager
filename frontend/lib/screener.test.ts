@@ -9,6 +9,7 @@ import {
   countFilter,
   factorScores,
   flowColumns,
+  formatCondition,
   flagsOf,
   formatMetric,
   industryColor,
@@ -16,6 +17,7 @@ import {
   nearMisses,
   pathwayMembers,
   passes,
+  pathwayVerdict,
   percentile,
   sortCompanies,
   pathwayColor,
@@ -220,4 +222,13 @@ test("flowColumns follows the funnel and splits the shortlist by pathway", () =>
   expect(cols.map((col) => col.map((n) => `${n.id}:${n.n}`))).toEqual([
     ["u:4"], ["s1:3", "x1:1"], ["s2:3"], ["sh:3"], ["p_value:2", "multi:1"],
   ]);
+});
+
+test("drawer wording: pathway verdicts and conditions", () => {
+  expect(pathwayVerdict(company("A"), "member")).toBe("qualifies");
+  expect(pathwayVerdict(company("B", OUT1), "member")).toBe("would qualify, but not eligible");
+  expect(pathwayVerdict(company("A"), "off")).toBe("pathway off");
+  expect(formatCondition(result("none", { op: "<=", threshold: 1 }), "x")).toBe("≤ 1.0x");
+  expect(formatCondition(result("none", { threshold: [0, 5] }), "x")).toBe("0.0x–5.0x");
+  expect(formatCondition(result("none", { threshold: null }), "x")).toBe("");
 });
