@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Copy, Flag } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Flag, LayoutGrid, List } from "lucide-react";
 
 import type { CompanyResult } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 import { CARD, type Editing } from "@/components/screener/FilterList";
@@ -47,8 +47,12 @@ export function FlagCount({ c }: { c: CompanyResult }) {
     : <span className="text-[#6b7280]">—</span>;
 }
 
-export function ShortlistTable({ e }: { e: Editing }) {
+export function ShortlistTable({ e, renderCards }: {
+  e: Editing;
+  renderCards?: (rows: CompanyResult[]) => React.ReactNode;
+}) {
   const [tab, setTab] = useState<Tab>("short");
+  const [view, setView] = useState<"table" | "cards">("table");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "pathways", dir: -1 });
   const [copied, setCopied] = useState(false);
   const all = e.run.companies;
@@ -70,15 +74,27 @@ export function ShortlistTable({ e }: { e: Editing }) {
           </button>
         ))}
         <span className="ml-auto text-[11.5px] text-[#6b7280]">
+          {view === "cards" ? "V · Q · G · M = factor percentiles vs the universe" : <>
           <span className="mr-1 rounded bg-[#10b981]/20 px-1.5 font-mono text-[10.5px] text-[#f9fafb]">pass</span>
           <span className="mr-1 rounded bg-[#ef4444]/15 px-1.5 font-mono text-[10.5px] text-[#f9fafb]">fail</span>
-          vs the matching pathway condition
+          vs the matching pathway condition</>}
         </span>
+        {renderCards && (
+          <span className="ml-2.5 inline-flex rounded-lg bg-[#111827]/60 p-0.5">
+            {([["table", "Table", List], ["cards", "Cards", LayoutGrid]] as const).map(([v, label, Icon]) => (
+              <button key={v} type="button" onClick={() => setView(v)}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs ${view === v ? "bg-[#374151] text-[#f9fafb]" : "text-[#9ca3af]"}`}>
+                <Icon size={12} /> {label}
+              </button>
+            ))}
+          </span>
+        )}
         <button type="button" onClick={() => navigator.clipboard.writeText(toCsv(rows, ["market_cap_usd", ...METRIC_COLS.map(([k]) => k)])).then(() => setCopied(true))}
           className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-[#3a4658] bg-[#374151] px-2.5 py-1 text-[12.5px] text-[#f9fafb] hover:border-[#3b82f6]">
           <Copy size={13} /> {copied ? "Copied" : "Copy as CSV"}
         </button>
       </div>
+      {view === "cards" && renderCards ? renderCards(rows) : (
       <div className="max-h-[calc(100vh-260px)] min-h-[420px] overflow-auto">
         <table className="w-full border-collapse text-[13px]">
           <thead>
@@ -132,6 +148,7 @@ export function ShortlistTable({ e }: { e: Editing }) {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

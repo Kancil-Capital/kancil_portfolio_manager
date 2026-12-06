@@ -221,3 +221,61 @@ export function toCsv(list: CompanyResult[], metrics: string[]): string {
   return [["ticker", "name", "industry", "region", ...metrics, "pathways", "flags"], ...rows]
     .map((r) => r.map(cell).join(",")).join("\n");
 }
+
+// ── Factor profile: percentile vs the universe, averaged over a factor's metrics ─
+
+export const FACTORS: [string, [string, boolean][]][] = [ // [metric, higher is better]
+  ["Value", [["ev_ebitda", false], ["fcf_yield", true], ["pb", false]]],
+  ["Quality", [["roic", true], ["roe", true], ["debt_to_equity", false], ["interest_cover", true]]],
+  ["Growth", [["revenue_cagr_3y", true], ["eps_growth", true]]],
+  ["Momentum", [["momentum_12_1", true]]],
+];
+
+// A negative EV/EBITDA means negative EBITDA, not cheapness, so it has no rank
+const rankable = (metric: string, v: number | null | undefined): v is number =>
+  v !== null && v !== undefined && !(metric === "ev_ebitda" && v <= 0);
+
+export function percentile(run: ScreenerRun, c: CompanyResult, metric: string, higher: boolean): number | null {
+  const v = c.metrics[metric];
+  if (!rankable(metric, v)) return null;
+  const all = run.companies.map((x) => x.metrics[metric]).filter((x): x is number => rankable(metric, x));
+  if (all.length < 2) return null;
+  const below = all.filter((x) => (higher ? x < v : x > v)).length;
+  const equal = all.filter((x) => x === v).length;
+  return Math.round(((below + (equal - 1) / 2) / (all.length - 1)) * 100);
+}
+
+export function factorScores(run: ScreenerRun, c: CompanyResult) {
+  return FACTORS.map(([name, metrics]) => {
+    const ps = metrics.map(([m, h]) => percentile(run, c, m, h)).filter((p): p is number => p !== null);
+    return { name, score: ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : null };
+  });
+}
+
+// ── Flow of companies through the screen (Sankey columns) ─────────────────────
+
+export interface FlowNode { id: string; label: string; n: number; color: string; dropped?: boolean }
+
+export function flowColumns(run: ScreenerRun, pathwayLabel: (id: string) => [string, string]): FlowNode[][] {
+  const all = run.companies;
+  const a1 = all.filter((c) => stageOut(c) !== 1).length;
+  const a2 = all.filter((c) => c.eligible).length;
+  const short = all.filter((c) => c.shortlisted);
+  const groups: FlowNode[] = [];
+  for (const id of [...new Set(short.flatMap((c) => memberPathways(c).map((p) => p.id)))]) {
+    const n = short.filter((c) => { const m = memberPathways(c); return m.length === 1 && m[0].id === id; }).length;
+    const [label, color] = pathwayLabel(id);
+    if (n) groups.push({ id: `p_${id}`, label: `${label} only`, n, color });
+  }
+  const multi = short.filter((c) => memberPathways(c).length > 1).length;
+  if (multi) groups.push({ id: "multi", label: "Multiple pathways", n: multi, color: "#93c5fd" });
+  const blue = "#3987e5";
+  const grey = "#4b5563";
+  return [
+    [{ id: "u", label: `${run.theme} universe`, n: all.length, color: blue }],
+    [{ id: "s1", label: "Investable", n: a1, color: blue }, { id: "x1", label: "Removed at stage 1", n: all.length - a1, color: grey, dropped: true }],
+    [{ id: "s2", label: "Enough history", n: a2, color: blue }, { id: "x2", label: "Removed at stage 2", n: a1 - a2, color: grey, dropped: true }],
+    [{ id: "sh", label: "Shortlisted", n: short.length, color: blue }, { id: "x3", label: "Not shortlisted", n: a2 - short.length, color: grey, dropped: true }],
+    groups,
+  ].map((col) => col.filter((node) => node.n > 0));
+}
