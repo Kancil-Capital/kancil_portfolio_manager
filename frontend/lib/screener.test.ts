@@ -10,6 +10,8 @@ import {
   formatMetric,
   industryColor,
   isStep,
+  nearMisses,
+  pathwayMembers,
   pathwayColor,
   reasons,
   regionLabel,
@@ -122,5 +124,27 @@ describe("stage pages", () => {
 
   test("reasons joins the results with one effect", () => {
     expect(reasons(companies[2].stage2, "flag")).toBe("years failed; reports failed");
+  });
+});
+
+describe("pathways page", () => {
+  const hard = (id: string, effect: FilterResult["effect"]) =>
+    result(effect, { filter_id: id, mode: "hard", reason: `${id} failed` });
+  const pathway = (id: string, status: "member" | "not_member" | "off", results: FilterResult[]) =>
+    ({ id, label: id, status, results });
+  const miss = company("MISS", { shortlisted: false, pathways: [
+    pathway("quality", "not_member", [hard("roic", "exclude"), hard("roe", "exclude")]),
+    pathway("value", "not_member", [hard("fcf", "exclude"), hard("ev", "none")]),
+    pathway("growth", "off", []),
+  ] });
+
+  test("pathwayMembers counts shortlisted members only", () => {
+    const out = company("OUT", { ...OUT1, pathways: [pathway("value", "member", [])] });
+    expect(pathwayMembers(run([company("A"), out]), "value").map((c) => c.ticker)).toEqual(["A"]);
+  });
+
+  test("nearMisses names the closest active pathway and what blocks it", () => {
+    expect(nearMisses(run([company("A"), miss])).map((m) => [m.company.ticker, m.pathway.id, m.reasons]))
+      .toEqual([["MISS", "value", "fcf failed"]]);
   });
 });

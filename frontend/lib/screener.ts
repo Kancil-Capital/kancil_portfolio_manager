@@ -148,3 +148,27 @@ export function stageLists(run: ScreenerRun, stage: 1 | 2) {
     resultsOf: of,
   };
 }
+
+// ── Pathways page ──────────────────────────────────────────────────────────────
+
+// Shortlisted through this pathway (eligible and a member)
+export const pathwayMembers = (run: ScreenerRun, id: string) =>
+  run.companies.filter((c) => c.shortlisted && c.pathways.some((p) => p.id === id && p.status === "member"));
+
+const blocking = (r: FilterResult) => r.mode === "hard" && r.enabled !== false && r.effect === "exclude";
+
+// Eligible companies in no pathway, with the active pathway they come closest to:
+// the one with the fewest blocking hard conditions
+export function nearMisses(run: ScreenerRun) {
+  return run.companies
+    .filter((c) => c.eligible && !c.shortlisted)
+    .flatMap((c) => {
+      const candidates = c.pathways
+        .filter((p) => p.status !== "off" && p.results.some((r) => r.mode === "hard" && r.enabled !== false))
+        .map((p) => ({ pathway: p, blocks: p.results.filter(blocking) }))
+        .sort((a, b) => a.blocks.length - b.blocks.length);
+      const best = candidates[0];
+      return best ? [{ company: c, pathway: best.pathway, reasons: best.blocks.map((r) => r.reason).join("; ") }] : [];
+    })
+    .sort((a, b) => a.reasons.split("; ").length - b.reasons.split("; ").length);
+}
