@@ -65,3 +65,10 @@ def test_invalid_file_at_first_load_raises(tmp_path):
         config_loader.get_config(path)
     with pytest.raises(FileNotFoundError):
         config_loader.get_config(tmp_path / "missing.yaml")
+
+
+def test_unknown_metric_key_is_rejected(tmp_path):
+    path = tmp_path / "typo.yaml"
+    path.write_text(GOOD.replace("metric: roic", "metric: roicc"), encoding="utf-8")
+    with pytest.raises(ValueError, match="roicc"):
+        config_loader.load_config(path)
