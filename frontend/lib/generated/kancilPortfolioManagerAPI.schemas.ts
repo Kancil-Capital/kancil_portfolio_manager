@@ -93,6 +93,7 @@ export interface FilterResult {
   outcome: FilterResultOutcome;
   effect: FilterResultEffect;
   reason: string;
+  enabled?: boolean;
 }
 
 export type PathwayResultStatus = typeof PathwayResultStatus[keyof typeof PathwayResultStatus];
@@ -101,7 +102,7 @@ export type PathwayResultStatus = typeof PathwayResultStatus[keyof typeof Pathwa
 export const PathwayResultStatus = {
   member: 'member',
   not_member: 'not_member',
-  undetermined: 'undetermined',
+  off: 'off',
 } as const;
 
 export interface PathwayResult {
@@ -306,6 +307,7 @@ export interface Pathway {
   id: string;
   label: string;
   enabled?: boolean;
+  thesis?: string;
   risk?: string;
   conditions: Filter[];
 }
@@ -358,13 +360,53 @@ export interface ScatterPoint {
   next_day_return: number;
 }
 
-export interface ScreenerDefinitions {
-  cycle: string;
-  theme: string;
+export interface Theme {
+  name: string;
+  /**
+     * @minItems 1
+     * @maxItems 2
+     */
   sectors: string[];
-  regions: string[];
+}
+
+export type UniverseRegionsItem = typeof UniverseRegionsItem[keyof typeof UniverseRegionsItem];
+
+
+export const UniverseRegionsItem = {
+  us: 'us',
+  gb: 'gb',
+} as const;
+
+export interface Universe {
+  /** @minItems 1 */
+  regions: UniverseRegionsItem[];
+  /** @minItems 1 */
+  exchanges: string[];
+  /**
+     * @minimum 1
+     * @maximum 250
+     */
+  page_size?: number;
+}
+
+export interface ScreenerConfigInput {
+  cycle: string;
+  theme: Theme;
+  universe: Universe;
   eligibility: EligibilityFilter[];
   pathways: Pathway[];
+}
+
+export interface ScreenerConfigOutput {
+  cycle: string;
+  theme: Theme;
+  universe: Universe;
+  eligibility: EligibilityFilter[];
+  pathways: Pathway[];
+}
+
+export interface ScreenerDefinitions {
+  config: ScreenerConfigOutput;
   metrics: MetricDefinition[];
 }
 

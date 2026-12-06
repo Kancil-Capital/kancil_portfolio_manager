@@ -8,7 +8,7 @@ a mode and a missing-data rule. One engine evaluates every filter the same way.
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 Op = Literal[">=", "<=", "between"]
 Mode = Literal["hard", "soft", "desc"]  # hard excludes, soft flags, desc is display only
@@ -54,16 +54,11 @@ class Pathway(BaseModel):
     id: str
     label: str
     enabled: bool = True
+    thesis: str = ""  # what the analyst is betting on
     risk: str = ""  # the main way this philosophy goes wrong
+    # Only enabled hard conditions decide membership; a pathway without one
+    # shortlists nobody (the page says so rather than rejecting the edit)
     conditions: list[Filter]
-
-    @field_validator("conditions")
-    @classmethod
-    def _needs_hard_condition(cls, conditions: list[Filter]) -> list[Filter]:
-        # Only hard conditions decide membership; without one every company would qualify
-        if not any(c.mode == "hard" and c.enabled for c in conditions):
-            raise ValueError("a pathway needs at least one enabled hard condition")
-        return conditions
 
 
 class Theme(BaseModel):

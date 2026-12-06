@@ -2,19 +2,20 @@
 routers/screener.py
 GET  /api/screener/definitions  — theme, filters, pathways and metric panel text
 GET  /api/screener/results      — the screen for the current config (cached)
+POST /api/screener/run          — the screen for an edited config (the page's live edits)
 POST /api/screener/cycle        — admin: build the cycle's universe and scrape it
 """
 
 import logging
 import threading
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from core.auth import get_current_user
 from screener import pipeline, scrape, universe
-from screener.config import EligibilityFilter, Pathway, ScreenerConfig
-from screener.config_loader import get_config
+from screener.config import ScreenerConfig
+from screener.config_loader import check_metrics, get_config
 from screener.metrics import REGISTRY
 from screener.panels import get_panels
 from screener.pipeline import ScreenerRun
@@ -43,12 +44,7 @@ class MetricDefinition(BaseModel):
 
 
 class ScreenerDefinitions(BaseModel):
-    cycle: str
-    theme: str
-    sectors: list[str]
-    regions: list[str]
-    eligibility: list[EligibilityFilter]
-    pathways: list[Pathway]
+    config: ScreenerConfig  # the YAML config: the page's defaults and its Reset target
     metrics: list[MetricDefinition]
 
 
@@ -92,19 +88,32 @@ def _metric_definition(m, panel) -> MetricDefinition:
 @router.get("/definitions", response_model=ScreenerDefinitions,
             operation_id="getScreenerDefinitions")
 def get_definitions():
-    config = get_config()
     panels = get_panels()
     return ScreenerDefinitions(
-        cycle=config.cycle, theme=config.theme.name, sectors=config.theme.sectors,
-        regions=config.universe.regions, eligibility=config.eligibility,
-        pathways=config.pathways,
+        config=get_config(),
         metrics=[_metric_definition(m, panels[m.key]) for m in REGISTRY.values()],
     )
 
 
+def _json(run: ScreenerRun) -> Response:
+    # The run is already a validated model; returning JSON directly skips FastAPI
+    # re-validating ~2 MB of results on every slider move
+    return Response(content=run.model_dump_json(), media_type="application/json")
+
+
 @router.get("/results", response_model=ScreenerRun, operation_id="getScreenerResults")
 def get_results():
-    return pipeline.get_results(get_config())
+    return _json(pipeline.get_results(get_config()))
+
+
+@router.post("/run", response_model=ScreenerRun, operation_id="runScreener")
+def run_screener(config: ScreenerConfig):
+    """Screen with an edited config. Nothing is saved: the YAML stays the source of truth."""
+    try:
+        check_metrics(config)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return _json(pipeline.get_results(config))
 
 
 @router.post("/cycle", response_model=CycleBuildStarted, status_code=202,
