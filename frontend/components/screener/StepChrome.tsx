@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Code, RotateCcw } from "lucide-react";
 
 import type { ScreenerRun } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 import { formatDate } from "@/lib/formatters";
@@ -7,11 +7,12 @@ import { STEPS, type StepKey, regionLabel } from "@/lib/screener";
 const BTN = "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12.5px] transition-colors";
 
 // Universe and sector come from the CIO's theme in the YAML config, so they are shown, not chosen
-export function ScreenerControls({ run, edited, running, onReset }: {
+export function ScreenerControls({ run, edited, running, onReset, onViewConfig }: {
   run: ScreenerRun;
   edited: boolean;
   running: boolean;
   onReset: () => void;
+  onViewConfig: () => void;
 }) {
   const field = "rounded-lg border border-[#3a4658] bg-[#374151] px-2.5 py-1.5 text-[12.5px] text-[#f9fafb]";
   return (
@@ -24,6 +25,10 @@ export function ScreenerControls({ run, edited, running, onReset }: {
         {running ? "Updating…" : edited ? "Edited on this page · not saved" : `Cycle ${run.cycle} defaults`}
         {run.scraped_at && ` · data scraped ${formatDate(run.scraped_at)}`}
       </span>
+      <button type="button" onClick={onViewConfig}
+        className={`${BTN} border-[#3a4658] bg-[#374151] text-[#f9fafb] hover:border-[#3b82f6]`}>
+        <Code size={13} /> View config
+      </button>
       <button type="button" onClick={onReset} disabled={!edited}
         className={`${BTN} border-[#3a4658] bg-[#374151] text-[#f9fafb] hover:border-[#3b82f6] disabled:opacity-40`}>
         <RotateCcw size={13} /> Reset
