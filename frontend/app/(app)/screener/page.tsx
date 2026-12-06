@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useScreener } from "@/hooks/useScreener";
+import { InfoModal, LibraryModal } from "@/components/screener/MetricModals";
 import { ConfigModal } from "@/components/screener/Modal";
 import { type Editing } from "@/components/screener/FilterList";
 import { StagePage } from "@/components/screener/StagePage";
 import { ScreenerControls, StepHeading, StepNav } from "@/components/screener/StepChrome";
 import { StepBar } from "@/components/screener/StepBar";
 import { STEPS, type StepKey, isStep } from "@/lib/screener";
+import { type Target, addFilter } from "@/lib/screenerConfig";
 
 // The step lives in the URL hash (#pathways), so a step can be linked and Back works
 function useStep(): [StepKey, (key: StepKey) => void] {
@@ -33,9 +35,12 @@ export default function ScreenerPage() {
   const screener = useScreener();
   const [step, go] = useStep();
   const [showConfig, setShowConfig] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
+  const [library, setLibrary] = useState<Target | null>(null);
   const { run, config, defaults } = screener;
   const editing: Editing | null = run && config && defaults
-    ? { run, config, defaults, metrics: screener.metrics, setConfig: screener.setConfig }
+    ? { run, config, defaults, metrics: screener.metrics, setConfig: screener.setConfig,
+        onInfo: setInfo, onAdd: setLibrary }
     : null;
 
   // ← → move between steps, except while typing, sliding or in a dialog
@@ -86,6 +91,17 @@ export default function ScreenerPage() {
           {step === "investability" && <StagePage stage={1} e={editing} />}
           {step === "history" && <StagePage stage={2} e={editing} />}
           <StepNav step={step} onGo={go} />
+          {info && screener.metrics[info] && (
+            <InfoModal metric={screener.metrics[info]} onClose={() => setInfo(null)} />
+          )}
+          {library && (
+            <LibraryModal target={library} config={editing.config} metrics={screener.metrics}
+              onClose={() => setLibrary(null)}
+              onAdd={(m) => {
+                editing.setConfig(addFilter(editing.config, library, m));
+                setLibrary(null);
+              }} />
+          )}
           {showConfig && screener.config && (
             <ConfigModal config={screener.config} onClose={() => setShowConfig(false)} />
           )}
