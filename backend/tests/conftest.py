@@ -5,6 +5,7 @@ Before any test runs, this checks that settings point at a local Supabase and
 that it's up, so a test can never write to production.
 """
 
+import uuid
 from collections.abc import Iterator
 from urllib.parse import urlparse
 
@@ -79,3 +80,12 @@ def restore_tickers() -> Iterator[None]:
     for table, key in tables.items():
         if before[table]:
             client.table(table).upsert(before[table], on_conflict=",".join(key)).execute()
+
+
+@pytest.fixture
+def screener_cycle() -> Iterator[str]:
+    """A throwaway screener cycle id. Its universe rows (and, by cascade, their
+    snapshots) are deleted afterwards, so seed.sql's 2026-C1 is never touched."""
+    cycle = f"test-{uuid.uuid4().hex[:8]}"
+    yield cycle
+    db.get_client().table("screener_universe").delete().eq("cycle", cycle).execute()
