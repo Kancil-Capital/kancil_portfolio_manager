@@ -187,3 +187,45 @@ export function nearMisses(run: ScreenerRun) {
     })
     .sort((a, b) => a.reasons.split("; ").length - b.reasons.split("; ").length);
 }
+
+// ── Shortlist table ────────────────────────────────────────────────────────────
+
+// The backend's own verdict on a metric for the table's pass / fail tint: the
+// condition on it in a pathway the company qualifies through, else in any active
+// pathway. Thresholds per region and per pathway are already applied there.
+export function cellResult(c: CompanyResult, metric: string) {
+  const active = [...memberPathways(c), ...c.pathways.filter((p) => p.status === "not_member")];
+  for (const p of active) {
+    const r = p.results.find((x) => x.metric === metric && x.enabled !== false && x.mode !== "desc"
+      && (x.outcome === "PASS" || x.outcome === "FAIL"));
+    if (r) return { pass: r.outcome === "PASS", pathway: p.label, reason: r.reason };
+  }
+  return null;
+}
+
+export type SortKey = "ticker" | "pathways" | "flags" | string; // or a metric key
+
+// Missing values sort last whichever way the column is sorted
+export function sortCompanies(list: CompanyResult[], key: SortKey, dir: 1 | -1): CompanyResult[] {
+  const value = (c: CompanyResult): number | string | null =>
+    key === "ticker" ? c.ticker
+      : key === "pathways" ? memberPathways(c).length * 10 - flagsOf(c).length * 0.1
+        : key === "flags" ? flagsOf(c).length
+          : (c.metrics[key] ?? null);
+  return [...list].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (x === null) return y === null ? 0 : 1;
+    if (y === null) return -1;
+    return (x > y ? 1 : x < y ? -1 : 0) * dir;
+  });
+}
+
+export function toCsv(list: CompanyResult[], metrics: string[]): string {
+  const cell = (v: unknown) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const rows = list.map((c) => [c.ticker, c.name, c.industry ?? "", regionLabel(c.region),
+    ...metrics.map((m) => c.metrics[m] ?? ""), memberPathways(c).map((p) => p.label).join("; "),
+    flagsOf(c).length]);
+  return [["ticker", "name", "industry", "region", ...metrics, "pathways", "flags"], ...rows]
+    .map((r) => r.map(cell).join(",")).join("\n");
+}
