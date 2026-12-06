@@ -58,7 +58,7 @@ class CompanyData:
 class Metric:
     key: str
     label: str
-    unit: str  # usd, pct, pp, x, years, count, flag
+    unit: str  # usd, pct, pp, x, num, years, count, flag
     factor: str  # eligibility, value, quality, growth, turnaround
     fn: Callable[[CompanyData], float | None]
     definition: str
@@ -264,10 +264,29 @@ def fcf_growth(d: CompanyData) -> float | None:
     return _growth(d.line("cashflow", "Free Cash Flow"), d.line("cashflow", "Free Cash Flow", 1))
 
 
+MOMENTUM_SKIP = 21  # skip the latest month, where short-term reversal dominates
+
+
+@metric("momentum_12_1", "12-1M risk-adj. return", "num", "momentum",
+        "Return over the past year excluding the latest month, divided by its annualised "
+        "volatility, from cached daily prices.",
+        why="Recent winners tend to keep outperforming in the medium term.",
+        limitations="Momentum can reverse sharply at market turning points.")
+def momentum_12_1(d: CompanyData) -> float | None:
+    closes = [p["close"] for p in d.prices]
+    if len(closes) < 200:  # under ~10 months of history
+        return None
+    window = closes[: len(closes) - MOMENTUM_SKIP]
+    daily = [b / a - 1 for a, b in zip(window, window[1:])]
+    mean = sum(daily) / len(daily)
+    vol = (sum((r - mean) ** 2 for r in daily) / (len(daily) - 1)) ** 0.5 * 252 ** 0.5
+    return (window[-1] / window[0] - 1) / vol
+
+
 @metric("data_completeness", "Data completeness", "pct", "eligibility",
         "Share of the pathway metrics that could be calculated.")
 def data_completeness(d: CompanyData) -> float | None:
     if not d.snapshot:
         return None
-    keys = [k for k, m in REGISTRY.items() if m.factor != "eligibility"]
+    keys = [k for k, m in REGISTRY.items() if m.factor not in ("eligibility", "momentum")]
     return sum(compute(k, d) is not None for k in keys) / len(keys)

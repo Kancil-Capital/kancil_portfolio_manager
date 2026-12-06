@@ -277,6 +277,15 @@ export interface MetricDefinition {
   definition: string;
   why: string;
   limitations: string;
+  interpretation: string;
+  false_exclusions: string;
+  /**
+     * @minItems 3
+     * @maxItems 3
+     */
+  slider: [number, number, number];
+  default_op: string;
+  default_threshold: number;
 }
 
 export interface NewsResponse {
