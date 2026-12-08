@@ -7,6 +7,8 @@ import type {
 import {
   conditionFor,
   countFilter,
+  factorScores,
+  flowColumns,
   flagsOf,
   formatMetric,
   industryColor,
@@ -14,6 +16,7 @@ import {
   nearMisses,
   pathwayMembers,
   passes,
+  percentile,
   sortCompanies,
   pathwayColor,
   reasons,
@@ -186,4 +189,35 @@ describe("shortlist table", () => {
       'A,"Acme, Inc.",Oil & Gas E&P,US,0.2,Value,0',
     ]);
   });
+});
+
+describe("factor profile", () => {
+  const universe = run([
+    company("A", { metrics: { roic: 0.1, ev_ebitda: 4 } }),
+    company("B", { metrics: { roic: 0.2, ev_ebitda: 8 } }),
+    company("C", { metrics: { roic: 0.3, ev_ebitda: -2 } }),
+  ]);
+
+  test("percentile ranks within the universe, lower-is-better flips", () => {
+    expect(percentile(universe, universe.companies[2], "roic", true)).toBe(100);
+    expect(percentile(universe, universe.companies[0], "ev_ebitda", false)).toBe(100);
+    expect(percentile(universe, universe.companies[2], "ev_ebitda", false)).toBeNull(); // negative EBITDA
+  });
+
+  test("factorScores averages a factor's metrics and says null without data", () => {
+    const scores = factorScores(universe, universe.companies[1]);
+    expect(scores.find((f) => f.name === "Quality")?.score).toBe(50);
+    expect(scores.find((f) => f.name === "Momentum")?.score).toBeNull();
+  });
+});
+
+test("flowColumns follows the funnel and splits the shortlist by pathway", () => {
+  const two = { id: "growth", label: "Growth", status: "member" as const, results: [] };
+  const cols = flowColumns(run([
+    company("A"), company("B"), company("C", { pathways: [...company("C").pathways, two] }),
+    company("D", OUT1),
+  ]), (id) => [id, "#fff"]);
+  expect(cols.map((col) => col.map((n) => `${n.id}:${n.n}`))).toEqual([
+    ["u:4"], ["s1:3", "x1:1"], ["s2:3"], ["sh:3"], ["p_value:2", "multi:1"],
+  ]);
 });
