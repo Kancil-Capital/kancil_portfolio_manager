@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useScreener } from "@/hooks/useScreener";
+import { ConfigModal } from "@/components/screener/Modal";
 import { ScreenerControls, StepHeading, StepNav } from "@/components/screener/StepChrome";
 import { StepBar } from "@/components/screener/StepBar";
 import { STEPS, type StepKey, isStep } from "@/lib/screener";
@@ -29,6 +30,7 @@ function useStep(): [StepKey, (key: StepKey) => void] {
 export default function ScreenerPage() {
   const screener = useScreener();
   const [step, go] = useStep();
+  const [showConfig, setShowConfig] = useState(false);
   const { run } = screener;
 
   // ← → move between steps, except while typing, sliding or in a dialog
@@ -73,10 +75,13 @@ export default function ScreenerPage() {
       ) : (
         <>
           <ScreenerControls run={run} edited={screener.edited} running={screener.running}
-            onReset={screener.reset} />
+            onReset={screener.reset} onViewConfig={() => setShowConfig(true)} />
           <StepBar run={run} step={step} onSelect={go} />
           <StepHeading step={step} />
           <StepNav step={step} onGo={go} />
+          {showConfig && screener.config && (
+            <ConfigModal config={screener.config} onClose={() => setShowConfig(false)} />
+          )}
         </>
       )}
     </div>
