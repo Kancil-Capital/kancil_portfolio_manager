@@ -206,13 +206,14 @@ VALUES
 -- ── Screener: cycle snapshots ────────────────────────────────────────────────
 -- Only three listings are scraped, so the rest exercise the "not scraped yet"
 -- path. Statement values are in the reporting currency (USD for all three).
--- KGS has two annual periods (thin history). BP.L's earnings date has passed
+-- KGS has two annual periods (thin history). Three periods means no 3-year
+-- revenue CAGR (it needs four), so Growth is UNKNOWN for the seed rows. BP.L's earnings date has passed
 -- since its last scrape, so the earnings-triggered refresh has work to do.
 INSERT INTO public.screener_snapshot (cycle, ticker, info, statements, reporting_periods, next_earnings_date, scraped_at)
 VALUES
   ('2026-C1', 'XOM', '{"sharesOutstanding": 4.08e9}', '{
-    "income":   {"2025-12-31": {"Total Revenue": 3.32e11, "Operating Income": 4.4e10, "EBITDA": 7.0e10, "Net Income": 3.1e10,  "Interest Expense": 1.0e9},
-                 "2024-12-31": {"Total Revenue": 3.39e11, "Operating Income": 4.9e10, "EBITDA": 7.4e10, "Net Income": 3.37e10, "Interest Expense": 1.0e9},
+    "income":   {"2025-12-31": {"Total Revenue": 3.32e11, "Operating Income": 4.4e10, "EBITDA": 7.0e10, "Net Income": 3.1e10,  "Interest Expense": 1.0e9, "Tax Rate For Calcs": 0.33, "Diluted EPS": 7.2},
+                 "2024-12-31": {"Total Revenue": 3.39e11, "Operating Income": 4.9e10, "EBITDA": 7.4e10, "Net Income": 3.37e10, "Interest Expense": 1.0e9, "Tax Rate For Calcs": 0.33, "Diluted EPS": 7.84},
                  "2023-12-31": {"Total Revenue": 3.35e11, "Operating Income": 5.4e10, "EBITDA": 7.5e10, "Net Income": 3.6e10,  "Interest Expense": 8.5e8}},
     "balance":  {"2025-12-31": {"Stockholders Equity": 2.63e11, "Total Debt": 4.0e10,  "Cash And Cash Equivalents": 1.8e10},
                  "2024-12-31": {"Stockholders Equity": 2.64e11, "Total Debt": 4.2e10,  "Cash And Cash Equivalents": 2.3e10},
@@ -220,8 +221,8 @@ VALUES
     "cashflow": {"2025-12-31": {"Free Cash Flow": 2.6e10}, "2024-12-31": {"Free Cash Flow": 3.07e10}, "2023-12-31": {"Free Cash Flow": 3.35e10}}
   }', 3, CURRENT_DATE + 40, NOW()),
   ('2026-C1', 'BP.L', '{"sharesOutstanding": 1.537e10}', '{
-    "income":   {"2025-12-31": {"Total Revenue": 1.88e11, "Operating Income": 1.1e10,  "EBITDA": 3.0e10,  "Net Income": 1.2e9,  "Interest Expense": 4.6e9},
-                 "2024-12-31": {"Total Revenue": 1.89e11, "Operating Income": 1.05e10, "EBITDA": 2.9e10,  "Net Income": 3.8e8,  "Interest Expense": 4.7e9},
+    "income":   {"2025-12-31": {"Total Revenue": 1.88e11, "Operating Income": 1.1e10,  "EBITDA": 3.0e10,  "Net Income": 1.2e9,  "Interest Expense": 4.6e9, "Tax Rate For Calcs": 0.4, "Diluted EPS": 0.08},
+                 "2024-12-31": {"Total Revenue": 1.89e11, "Operating Income": 1.05e10, "EBITDA": 2.9e10,  "Net Income": 3.8e8,  "Interest Expense": 4.7e9, "Tax Rate For Calcs": 0.4, "Diluted EPS": 0.02},
                  "2023-12-31": {"Total Revenue": 2.1e11,  "Operating Income": 2.6e10,  "EBITDA": 4.35e10, "Net Income": 1.52e10, "Interest Expense": 3.8e9}},
     "balance":  {"2025-12-31": {"Stockholders Equity": 5.6e10, "Total Debt": 7.2e10,  "Cash And Cash Equivalents": 3.5e10},
                  "2024-12-31": {"Stockholders Equity": 5.9e10, "Total Debt": 7.15e10, "Cash And Cash Equivalents": 3.9e10},
@@ -229,7 +230,7 @@ VALUES
     "cashflow": {"2025-12-31": {"Free Cash Flow": 9.5e9}, "2024-12-31": {"Free Cash Flow": 1.2e10}, "2023-12-31": {"Free Cash Flow": 1.57e10}}
   }', 3, CURRENT_DATE - 5, NOW() - INTERVAL '10 days'),
   ('2026-C1', 'KGS', '{"sharesOutstanding": 8.9e7}', '{
-    "income":   {"2025-12-31": {"Total Revenue": 1.3e9,  "Operating Income": 4.1e8, "EBITDA": 7.1e8, "Net Income": 1.1e8, "Interest Expense": 1.9e8},
+    "income":   {"2025-12-31": {"Total Revenue": 1.3e9,  "Operating Income": 4.1e8, "EBITDA": 7.1e8, "Net Income": 1.1e8, "Interest Expense": 1.9e8, "Tax Rate For Calcs": 0.22},
                  "2024-12-31": {"Total Revenue": 1.16e9, "Operating Income": 3.0e8, "EBITDA": 5.6e8, "Net Income": 5.0e7, "Interest Expense": 2.0e8}},
     "balance":  {"2025-12-31": {"Stockholders Equity": 1.4e9,  "Total Debt": 2.6e9, "Cash And Cash Equivalents": 5.0e6},
                  "2024-12-31": {"Stockholders Equity": 1.37e9, "Total Debt": 2.6e9, "Cash And Cash Equivalents": 5.0e6}},

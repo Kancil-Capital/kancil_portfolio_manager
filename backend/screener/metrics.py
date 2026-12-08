@@ -139,3 +139,135 @@ def years_listed(d: CompanyData) -> float | None:
         "Annual income statements with revenue reported.")
 def reporting_periods(d: CompanyData) -> float | None:
     return (d.snapshot or {}).get("reporting_periods")
+
+
+# ── Pathway metrics, computed from statements, price and FX ───────────────────
+# Ratios of two statement lines need no FX (same currency); ratios against the
+# market cap convert the statement amount to USD first.
+
+def _ebit(d: CompanyData, years_back: int = 0) -> float | None:
+    ebit = d.line("income", "EBIT", years_back)
+    return ebit if ebit is not None else d.line("income", "Operating Income", years_back)
+
+
+def _growth(now: float | None, before: float | None) -> float | None:
+    return (now - before) / abs(before) if now is not None and before else None
+
+
+def _positive(value: float | None) -> float | None:
+    return value if value is not None and value > 0 else None
+
+
+def _margin(d: CompanyData, years_back: int = 0) -> float | None:
+    return d.line("income", "Operating Income", years_back) / \
+        _positive(d.line("income", "Total Revenue", years_back))
+
+
+@metric("roic", "ROIC", "pct", "quality",
+        "EBIT × (1 − tax rate) ÷ (total debt + equity − cash), latest year.",
+        why="High returns on the capital invested suggest a durable advantage.",
+        limitations="Unknown when the tax rate or invested capital is missing or negative.")
+def roic(d: CompanyData) -> float | None:
+    invested = (d.line("balance", "Total Debt") or 0) + d.line("balance", "Stockholders Equity") \
+        - (d.line("balance", "Cash And Cash Equivalents") or 0)
+    return _ebit(d) * (1 - d.line("income", "Tax Rate For Calcs")) / _positive(invested)
+
+
+@metric("roe", "ROE", "pct", "quality",
+        "Net income ÷ average shareholders' equity (latest two year ends).",
+        why="Profit earned on the capital shareholders have put in.",
+        limitations="Leverage and buybacks shrink equity and inflate ROE.")
+def roe(d: CompanyData) -> float | None:
+    equity = [e for e in (d.line("balance", "Stockholders Equity", i) for i in (0, 1)) if e]
+    return d.line("income", "Net Income") / _positive(sum(equity) / len(equity))
+
+
+@metric("debt_to_equity", "Debt / equity", "x", "quality",
+        "Total debt ÷ shareholders' equity.",
+        limitations="Unknown when equity is negative.")
+def debt_to_equity(d: CompanyData) -> float | None:
+    return d.line("balance", "Total Debt") / _positive(d.line("balance", "Stockholders Equity"))
+
+
+@metric("interest_cover", "Interest cover", "x", "quality",
+        "EBIT ÷ interest expense.",
+        limitations="Unknown for companies that report no interest expense.")
+def interest_cover(d: CompanyData) -> float | None:
+    return _ebit(d) / _positive(abs(d.line("income", "Interest Expense") or 0))
+
+
+@metric("ev_ebitda", "EV / EBITDA", "x", "value",
+        "(Market cap + total debt − cash) ÷ EBITDA, all in USD.",
+        why="Price of the whole business relative to operating earnings.",
+        limitations="Negative when EBITDA is negative. In cyclicals EBITDA peaks with "
+                    "the cycle, so EV/EBITDA looks lowest at the top.")
+def ev_ebitda(d: CompanyData) -> float | None:
+    ebitda = d.line("income", "EBITDA") or d.line("income", "Normalized EBITDA")
+    ev = compute("market_cap_usd", d) + d.fin_usd(d.line("balance", "Total Debt") or 0) \
+        - d.fin_usd(d.line("balance", "Cash And Cash Equivalents") or 0)
+    return ev / d.fin_usd(ebitda)
+
+
+@metric("fcf_yield", "FCF yield", "pct", "value",
+        "Free cash flow (latest year, USD) ÷ market cap.",
+        why="Cash the business generates relative to its price.")
+def fcf_yield(d: CompanyData) -> float | None:
+    return d.fin_usd(d.line("cashflow", "Free Cash Flow")) / compute("market_cap_usd", d)
+
+
+@metric("pb", "P / B", "x", "value", "Market cap ÷ shareholders' equity (USD).",
+        limitations="Unknown when equity is negative.")
+def pb(d: CompanyData) -> float | None:
+    return compute("market_cap_usd", d) / _positive(d.fin_usd(d.line("balance",
+                                                                       "Stockholders Equity")))
+
+
+@metric("pe", "P / E", "x", "value", "Market cap ÷ net income (USD), trailing year.",
+        limitations="Unknown when earnings are negative. Lowest at the profit peak in "
+                    "cyclicals, just before earnings fall.")
+def pe(d: CompanyData) -> float | None:
+    earnings = d.line("income", "Net Income Common Stockholders") or d.line("income", "Net Income")
+    return compute("market_cap_usd", d) / _positive(d.fin_usd(earnings))
+
+
+@metric("revenue_cagr_3y", "Revenue CAGR (3Y)", "pct", "growth",
+        "Compound annual revenue growth from three years ago to the latest year.",
+        limitations="Needs four annual reports; unknown with fewer.")
+def revenue_cagr_3y(d: CompanyData) -> float | None:
+    start = _positive(d.line("income", "Total Revenue", 3))
+    return (d.line("income", "Total Revenue") / start) ** (1 / 3) - 1
+
+
+@metric("eps_growth", "EPS growth", "pct", "growth",
+        "Diluted EPS, latest year vs the year before (net income if EPS is missing).")
+def eps_growth(d: CompanyData) -> float | None:
+    line = "Diluted EPS" if d.line("income", "Diluted EPS") is not None else "Net Income"
+    return _growth(d.line("income", line), d.line("income", line, 1))
+
+
+@metric("operating_margin", "Operating margin", "pct", "growth",
+        "Operating income ÷ revenue, latest year.")
+def operating_margin(d: CompanyData) -> float | None:
+    return _margin(d)
+
+
+@metric("operating_margin_change", "Operating margin change", "pp", "turnaround",
+        "Operating margin this year minus last year, in percentage points.")
+def operating_margin_change(d: CompanyData) -> float | None:
+    return _margin(d) - _margin(d, 1)
+
+
+@metric("fcf_growth", "FCF growth", "pct", "turnaround",
+        "Free cash flow, latest year vs the year before.",
+        limitations="Unknown when last year's free cash flow was zero.")
+def fcf_growth(d: CompanyData) -> float | None:
+    return _growth(d.line("cashflow", "Free Cash Flow"), d.line("cashflow", "Free Cash Flow", 1))
+
+
+@metric("data_completeness", "Data completeness", "pct", "eligibility",
+        "Share of the pathway metrics that could be calculated.")
+def data_completeness(d: CompanyData) -> float | None:
+    if not d.snapshot:
+        return None
+    keys = [k for k, m in REGISTRY.items() if m.factor != "eligibility"]
+    return sum(compute(k, d) is not None for k in keys) / len(keys)
