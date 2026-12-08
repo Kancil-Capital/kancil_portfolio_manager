@@ -44,11 +44,197 @@ export interface CalendarResponse {
   events: CalendarEvent[];
 }
 
+export type CompanyResultMetrics = {[key: string]: number | null};
+
+export type CompanyResultStage1Status = typeof CompanyResultStage1Status[keyof typeof CompanyResultStage1Status];
+
+
+export const CompanyResultStage1Status = {
+  pass: 'pass',
+  excluded: 'excluded',
+} as const;
+
+export type CompanyResultStage2Status = typeof CompanyResultStage2Status[keyof typeof CompanyResultStage2Status];
+
+
+export const CompanyResultStage2Status = {
+  pass: 'pass',
+  flagged: 'flagged',
+  excluded: 'excluded',
+} as const;
+
+export type FilterResultOutcome = typeof FilterResultOutcome[keyof typeof FilterResultOutcome];
+
+
+export const FilterResultOutcome = {
+  PASS: 'PASS',
+  FAIL: 'FAIL',
+  UNKNOWN: 'UNKNOWN',
+  INFO: 'INFO',
+} as const;
+
+export type FilterResultEffect = typeof FilterResultEffect[keyof typeof FilterResultEffect];
+
+
+export const FilterResultEffect = {
+  exclude: 'exclude',
+  flag: 'flag',
+  none: 'none',
+} as const;
+
+export interface FilterResult {
+  filter_id: string;
+  metric: string;
+  label: string;
+  value: number | null;
+  op: string;
+  threshold: number | [number, number] | null;
+  mode: string;
+  outcome: FilterResultOutcome;
+  effect: FilterResultEffect;
+  reason: string;
+}
+
+export type PathwayResultStatus = typeof PathwayResultStatus[keyof typeof PathwayResultStatus];
+
+
+export const PathwayResultStatus = {
+  member: 'member',
+  not_member: 'not_member',
+  undetermined: 'undetermined',
+} as const;
+
+export interface PathwayResult {
+  id: string;
+  label: string;
+  status: PathwayResultStatus;
+  results: FilterResult[];
+}
+
+export interface CompanyResult {
+  ticker: string;
+  name: string;
+  exchange: string | null;
+  region: string;
+  industry: string | null;
+  metrics: CompanyResultMetrics;
+  stage1: FilterResult[];
+  stage2: FilterResult[];
+  stage1_status: CompanyResultStage1Status;
+  stage2_status: CompanyResultStage2Status;
+  eligible: boolean;
+  pathways: PathwayResult[];
+  shortlisted: boolean;
+}
+
+export interface CycleBuildStarted {
+  cycle: string;
+  status: string;
+}
+
 export interface EarningsHistoryItem {
   date: string;
   eps_surprise: number | null;
   sue: number | null;
   beat: boolean;
+}
+
+export type EligibilityFilterOp = typeof EligibilityFilterOp[keyof typeof EligibilityFilterOp];
+
+
+export const EligibilityFilterOp = {
+  '>=': '>=',
+  '<=': '<=',
+  between: 'between',
+} as const;
+
+export type EligibilityFilterByRegion = {[key: string]: number | [number, number]};
+
+export type EligibilityFilterMode = typeof EligibilityFilterMode[keyof typeof EligibilityFilterMode];
+
+
+export const EligibilityFilterMode = {
+  hard: 'hard',
+  soft: 'soft',
+  desc: 'desc',
+} as const;
+
+export type EligibilityFilterMissing = typeof EligibilityFilterMissing[keyof typeof EligibilityFilterMissing];
+
+
+export const EligibilityFilterMissing = {
+  exclude: 'exclude',
+  flag: 'flag',
+  ignore: 'ignore',
+} as const;
+
+export type EligibilityFilterStage = typeof EligibilityFilterStage[keyof typeof EligibilityFilterStage];
+
+
+export const EligibilityFilterStage = {
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const;
+
+export interface EligibilityFilter {
+  id: string;
+  metric: string;
+  op?: EligibilityFilterOp;
+  threshold?: number | [number, number] | null;
+  by_region?: EligibilityFilterByRegion;
+  mode?: EligibilityFilterMode;
+  missing?: EligibilityFilterMissing;
+  enabled?: boolean;
+  rationale?: string;
+  limitations?: string;
+  stage: EligibilityFilterStage;
+}
+
+export type FilterOp = typeof FilterOp[keyof typeof FilterOp];
+
+
+export const FilterOp = {
+  '>=': '>=',
+  '<=': '<=',
+  between: 'between',
+} as const;
+
+export type FilterByRegion = {[key: string]: number | [number, number]};
+
+export type FilterMode = typeof FilterMode[keyof typeof FilterMode];
+
+
+export const FilterMode = {
+  hard: 'hard',
+  soft: 'soft',
+  desc: 'desc',
+} as const;
+
+export type FilterMissing = typeof FilterMissing[keyof typeof FilterMissing];
+
+
+export const FilterMissing = {
+  exclude: 'exclude',
+  flag: 'flag',
+  ignore: 'ignore',
+} as const;
+
+export interface Filter {
+  id: string;
+  metric: string;
+  op?: FilterOp;
+  threshold?: number | [number, number] | null;
+  by_region?: FilterByRegion;
+  mode?: FilterMode;
+  missing?: FilterMissing;
+  enabled?: boolean;
+  rationale?: string;
+  limitations?: string;
+}
+
+export interface FunnelStep {
+  label: string;
+  count: number;
 }
 
 export type ValidationErrorCtx = { [key: string]: unknown };
@@ -83,6 +269,16 @@ export interface LagCorrelation {
   significant: boolean;
 }
 
+export interface MetricDefinition {
+  key: string;
+  label: string;
+  unit: string;
+  factor: string;
+  definition: string;
+  why: string;
+  limitations: string;
+}
+
 export interface NewsResponse {
   articles: ArticleWithTickers[];
   total: number;
@@ -95,6 +291,14 @@ export interface OHLCVPoint {
   low: number;
   close: number;
   volume: number;
+}
+
+export interface Pathway {
+  id: string;
+  label: string;
+  enabled?: boolean;
+  risk?: string;
+  conditions: Filter[];
 }
 
 export interface PeadFeatures {
@@ -143,6 +347,27 @@ export interface PriceData {
 export interface ScatterPoint {
   sentiment: number;
   next_day_return: number;
+}
+
+export interface ScreenerDefinitions {
+  cycle: string;
+  theme: string;
+  sectors: string[];
+  regions: string[];
+  eligibility: EligibilityFilter[];
+  pathways: Pathway[];
+  metrics: MetricDefinition[];
+}
+
+export interface ScreenerRun {
+  cycle: string;
+  theme: string;
+  sectors: string[];
+  regions: string[];
+  scraped_at: string | null;
+  generated_at: string;
+  funnel: FunnelStep[];
+  companies: CompanyResult[];
 }
 
 export interface SentimentDaily {
