@@ -8,6 +8,7 @@ dependencies = [
     "fastapi[standard]>=0.115",
     "pydantic-settings>=2.13.1",
     "python-dotenv>=1.2.2",
+    "pyyaml>=6.0",  # screener config (config/screener_config.yaml)
     "uvicorn[standard]>=0.30",
     # Database
     "supabase>=2.0",
