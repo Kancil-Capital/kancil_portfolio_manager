@@ -7,6 +7,7 @@ import { InfoModal, LibraryModal } from "@/components/screener/MetricModals";
 import { ConfigModal } from "@/components/screener/Modal";
 import { type Editing } from "@/components/screener/FilterList";
 import { PathwaysPage } from "@/components/screener/PathwaysPage";
+import { ShortlistTable } from "@/components/screener/ShortlistPage";
 import { StagePage } from "@/components/screener/StagePage";
 import { ScreenerControls, StepHeading, StepNav } from "@/components/screener/StepChrome";
 import { StepBar } from "@/components/screener/StepBar";
@@ -92,6 +93,7 @@ export default function ScreenerPage() {
           {step === "investability" && <StagePage stage={1} e={editing} />}
           {step === "history" && <StagePage stage={2} e={editing} />}
           {step === "pathways" && <PathwaysPage e={editing} />}
+          {step === "shortlist" && <ShortlistTable e={editing} />}
           <StepNav step={step} onGo={go} />
           {info && screener.metrics[info] && (
             <InfoModal metric={screener.metrics[info]} onClose={() => setInfo(null)} />
