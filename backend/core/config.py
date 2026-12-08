@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,7 +9,9 @@ class Settings(BaseSettings):
 
     supabase_url: str = ""
     supabase_secret_key: str = ""
-    supabase_jwt_secret: str = ""
+    # Required, 32+ characters: PyJWT accepts tokens signed with an empty or short
+    # HS256 key, so a missing or weak secret must stop the app from starting.
+    supabase_jwt_secret: str = Field(min_length=32)
     alpha_vantage_api_key: str = ""
 
     cors_origins: list[str] = ["http://localhost:3000"]

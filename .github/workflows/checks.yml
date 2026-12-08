@@ -13,6 +13,11 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Importing the backend loads its settings, which require a 32+ character
+  # JWT secret. CI never verifies a real token, so a placeholder will do.
+  SUPABASE_JWT_SECRET: ci-placeholder-jwt-secret-at-least-32-chars
+
 jobs:
   backend-lint:
     name: Backend lint
