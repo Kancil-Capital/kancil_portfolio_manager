@@ -1,0 +1,96 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  CompanyResult,
+  FilterResult,
+  ScreenerRun,
+} from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
+import {
+  flagsOf,
+  formatMetric,
+  industryColor,
+  isStep,
+  pathwayColor,
+  regionLabel,
+  stageOut,
+  stepCounts,
+} from "./screener";
+
+export const result = (effect: FilterResult["effect"], over: Partial<FilterResult> = {}): FilterResult => ({
+  filter_id: "x", metric: "m", label: "M", value: 1, op: ">=", threshold: 1, mode: "soft",
+  outcome: effect === "none" ? "PASS" : "FAIL", effect, reason: "", enabled: true, ...over,
+});
+
+export function company(ticker: string, over: Partial<CompanyResult> = {}): CompanyResult {
+  return {
+    ticker, name: ticker, exchange: "NYQ", region: "us", industry: "Oil & Gas E&P",
+    metrics: { market_cap_usd: 1e9 }, stage1: [result("none")], stage2: [result("none")],
+    stage1_status: "pass", stage2_status: "pass", eligible: true, shortlisted: true,
+    pathways: [{ id: "value", label: "Value", status: "member", results: [result("none")] }],
+    ...over,
+  };
+}
+
+export const run = (companies: CompanyResult[]) => ({ companies }) as ScreenerRun;
+
+const OUT1 = { stage1_status: "excluded", eligible: false, shortlisted: false } as const;
+
+describe("formatMetric", () => {
+  test("matches the backend's units", () => {
+    expect(formatMetric(2.1e11, "usd")).toBe("$210.0bn");
+    expect(formatMetric(950, "usd")).toBe("$950");
+    expect(formatMetric(0.162, "pct")).toBe("16.2%");
+    expect(formatMetric(-0.02, "pp")).toBe("-2.0pp");
+    expect(formatMetric(4.26, "x")).toBe("4.3x");
+    expect(formatMetric(0.851, "num")).toBe("0.85");
+    expect(formatMetric(0, "flag")).toBe("no");
+  });
+
+  test("missing values say n/a, never zero", () => {
+    expect(formatMetric(null, "pct")).toBe("n/a");
+  });
+});
+
+test("colours: built-in pathways fixed, custom ones cycle, industries stable", () => {
+  expect(pathwayColor("value")).toBe("#34d399");
+  expect(pathwayColor("custom-1", 0)).not.toBe(pathwayColor("custom-2", 1));
+  expect(industryColor("Oil & Gas E&P")).toBe(industryColor("Oil & Gas E&P"));
+});
+
+test("regionLabel and isStep", () => {
+  expect(regionLabel("gb")).toBe("UK");
+  expect(isStep("pathways")).toBe(true);
+  expect(isStep("nope")).toBe(false);
+});
+
+test("stageOut names where a company leaves the screen", () => {
+  expect(stageOut(company("A"))).toBe(0);
+  expect(stageOut(company("B", OUT1))).toBe(1);
+  expect(stageOut(company("C", { stage2_status: "excluded", eligible: false, shortlisted: false }))).toBe(2);
+  expect(stageOut(company("D", { shortlisted: false }))).toBe(3);
+});
+
+test("flags count only stages and the pathways a company qualifies through", () => {
+  const c = company("A", {
+    stage2: [result("flag")],
+    pathways: [
+      { id: "value", label: "Value", status: "member", results: [result("flag")] },
+      { id: "growth", label: "Growth", status: "not_member", results: [result("flag")] },
+    ],
+  });
+  expect(flagsOf(c)).toHaveLength(2);
+});
+
+test("stepCounts follows the funnel", () => {
+  const counts = stepCounts(run([
+    company("A"),
+    company("B", OUT1),
+    company("C", { stage2: [result("flag")] }),
+    company("D", { shortlisted: false, pathways: [] }),
+  ]));
+  expect(Object.values(counts).map((s) => [s.count, s.detail])).toEqual([
+    [3, "−1 excluded"],
+    [3, "−0 excluded · 1 flagged"],
+    [2, "1 match no pathway"],
+    [2, "1 with flags"],
+  ]);
+});
