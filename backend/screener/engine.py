@@ -31,6 +31,7 @@ class FilterResult(BaseModel):
     outcome: Outcome
     effect: Effect
     reason: str
+    enabled: bool = True  # a disabled filter is still evaluated, for its counts, but never acts
 
 
 def format_value(value: float, unit: str) -> str:

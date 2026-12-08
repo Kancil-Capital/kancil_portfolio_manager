@@ -23,16 +23,20 @@ _lock = threading.Lock()
 _loaded: dict[Path, tuple[int, ScreenerConfig]] = {}  # path -> (mtime_ns seen, last good)
 
 
-def load_config(path: Path = CONFIG_PATH) -> ScreenerConfig:
-    """Parse and validate the file. Raises on a missing, malformed or invalid file."""
+def check_metrics(config: ScreenerConfig) -> ScreenerConfig:
+    """Raise ValueError if a filter names a metric the registry doesn't have."""
     from screener.metrics import REGISTRY  # late import: metrics pulls in the DB client
 
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    config = ScreenerConfig.model_validate(raw or {})
     unknown = config.metric_keys() - REGISTRY.keys()
     if unknown:
         raise ValueError(f"unknown metrics in screener config: {', '.join(sorted(unknown))}")
     return config
+
+
+def load_config(path: Path = CONFIG_PATH) -> ScreenerConfig:
+    """Parse and validate the file. Raises on a missing, malformed or invalid file."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return check_metrics(ScreenerConfig.model_validate(raw or {}))
 
 
 def get_config(path: Path = CONFIG_PATH) -> ScreenerConfig:

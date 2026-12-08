@@ -18,6 +18,8 @@ import type {
 
 import type {
   CycleBuildStarted,
+  HTTPValidationError,
+  ScreenerConfigInput,
   ScreenerDefinitions,
   ScreenerRun
 } from '../kancilPortfolioManagerAPI.schemas';
@@ -144,6 +146,80 @@ export const useGetScreenerResults = <TError = unknown>(
   const swrFn = () => getScreenerResults(requestOptions)
 
   const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+/**
+ * Screen with an edited config. Nothing is saved: the YAML stays the source of truth.
+ * @summary Run Screener
+ */
+export type runScreenerResponse200 = {
+  data: ScreenerRun
+  status: 200
+}
+
+export type runScreenerResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type runScreenerResponseSuccess = (runScreenerResponse200) & {
+  headers: Headers;
+};
+export type runScreenerResponseError = (runScreenerResponse422) & {
+  headers: Headers;
+};
+
+export type runScreenerResponse = (runScreenerResponseSuccess | runScreenerResponseError)
+
+export const getRunScreenerUrl = () => {
+
+
+
+
+  return `/api/screener/run`
+}
+
+export const runScreener = async (screenerConfigInput: ScreenerConfigInput, options?: RequestInit): Promise<runScreenerResponse> => {
+
+  return fetcher<runScreenerResponse>(getRunScreenerUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      screenerConfigInput,)
+  }
+);}
+
+
+
+
+export const getRunScreenerMutationFetcher = ( options?: SecondParameter<typeof fetcher>) => {
+  return (_: Key, { arg }: { arg: ScreenerConfigInput }) => {
+    return runScreener(arg, options);
+  }
+}
+export const getRunScreenerMutationKey = () => [`/api/screener/run`] as const;
+
+export type RunScreenerMutationResult = NonNullable<Awaited<ReturnType<typeof runScreener>>>
+
+/**
+ * @summary Run Screener
+ */
+export const useRunScreener = <TError = HTTPValidationError>(
+   options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof runScreener>>, TError, Key, ScreenerConfigInput, Awaited<ReturnType<typeof runScreener>>> & { swrKey?: string }, request?: SecondParameter<typeof fetcher>}
+) => {
+
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const swrKey = swrOptions?.swrKey ?? getRunScreenerMutationKey();
+  const swrFn = getRunScreenerMutationFetcher(requestOptions);
+
+  const query = useSWRMutation(swrKey, swrFn, swrOptions)
 
   return {
     swrKey,

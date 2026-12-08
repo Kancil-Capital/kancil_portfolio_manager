@@ -64,13 +64,10 @@ def test_eligibility_filter_stage_is_1_or_2():
         EligibilityFilter(id="x", metric="m", threshold=1, stage=3)
 
 
-def test_pathway_needs_an_enabled_hard_condition():
-    soft_only = [{"id": "roe", "metric": "roe", "threshold": 0.1}]
-    disabled_hard = [{"id": "roe", "metric": "roe", "threshold": 0.1, "mode": "hard",
-                      "enabled": False}]
-    for conditions in (soft_only, disabled_hard):
-        with pytest.raises(ValidationError):
-            Pathway(id="p", label="P", conditions=conditions)
+def test_pathway_without_hard_condition_is_allowed():
+    # The page lets analysts build one up; the pipeline shortlists nobody through it
+    p = Pathway(id="p", label="P", conditions=[{"id": "roe", "metric": "roe", "threshold": 0.1}])
+    assert p.thesis == "" and p.conditions[0].mode == "soft"
 
 
 def test_theme_allows_one_or_two_sectors():

@@ -59,28 +59,39 @@ def test_soft_stage_2_fail_flags_but_stays_eligible():
     assert r.stage2_status == "flagged" and r.eligible and r.shortlisted
 
 
-def test_unknown_hard_pathway_condition_is_undetermined_not_failed():
-    c = company("NOSNAP", snapshot=False)
-    r = screen(c)["NOSNAP"]
+def test_unknown_hard_pathway_condition_blocks_under_exclude():
+    r = screen(company("NOSNAP", snapshot=False))["NOSNAP"]
     quality = next(p for p in r.pathways if p.id == "quality")
-    assert quality.status == "undetermined"
     roic = next(x for x in quality.results if x.metric == "roic")
     assert roic.outcome == "UNKNOWN" and roic.reason == "ROIC unknown: statements not scraped yet"
-    assert not r.shortlisted
+    assert quality.status == "not_member" and not r.shortlisted
+
+
+def test_disabled_filters_and_pathways_are_evaluated_but_never_act():
+    raw = CONFIG.model_dump()
+    raw["eligibility"][0]["enabled"] = False  # market cap off: the small company is investable
+    raw["pathways"][0]["enabled"] = False  # quality off
+    r = pipeline.screen_company(pipeline.ScreenerConfig.model_validate(raw),
+                                company("SMALL", cap=5e8))
+    cap = r.stage1[0]
+    assert (cap.outcome, cap.effect, cap.enabled) == ("FAIL", "none", False)
+    assert r.stage1_status == "pass"
+    assert {p.id: p.status for p in r.pathways}["quality"] == "off"
 
 
 @pytest.mark.parametrize("results, status", [
     ([("hard", "PASS", "none"), ("soft", "FAIL", "flag")], "member"),
     ([("hard", "PASS", "none"), ("hard", "FAIL", "exclude")], "not_member"),
-    ([("hard", "PASS", "none"), ("hard", "UNKNOWN", "flag")], "undetermined"),
+    ([("hard", "PASS", "none"), ("hard", "UNKNOWN", "flag")], "member"),  # qualifies, flagged
     ([("hard", "UNKNOWN", "exclude")], "not_member"),
-    ([("hard", "UNKNOWN", "none")], "member"),  # missing: ignore
+    ([("soft", "PASS", "none")], "not_member"),  # no hard condition: shortlists nobody
 ])
 def test_pathway_status(results, status):
     rs = [pipeline.FilterResult(filter_id="x", metric="m", label="M", value=None, op=">=",
                                 threshold=1, mode=m, outcome=o, effect=e, reason="")
           for m, o, e in results]
     assert pipeline.pathway_status(rs) == status
+    assert pipeline.pathway_status(rs, enabled=False) == "off"
 
 
 def test_missing_reason_distinguishes_short_history():
@@ -110,5 +121,16 @@ def test_load_companies_and_result_cache(monkeypatch):
     pipeline.invalidate_cache()
     first = pipeline.get_results(CONFIG)
     assert pipeline.get_results(CONFIG) is first
+
+    edited = CONFIG.model_copy(update={"pathways": CONFIG.pathways[:1]})
+    loads = []
+    monkeypatch.setattr(pipeline, "load_companies", lambda cycle: loads.append(cycle) or ([], None))
+    assert pipeline.get_results(edited) is not first and loads == []  # data reused, new run
+
     pipeline.invalidate_cache()
-    assert pipeline.get_results(CONFIG) is not first
+    assert pipeline.get_results(CONFIG) is not first and loads == ["2026-C1"]
+
+
+def test_every_registered_metric_is_reported_even_if_no_filter_uses_it():
+    r = screen(company("A"))["A"]
+    assert "momentum_12_1" in r.metrics and set(r.metrics) == set(pipeline.REGISTRY)
