@@ -291,3 +291,15 @@ def get_screener_snapshots(cycle: str) -> list[dict]:
 
 def upsert_screener_snapshot(row: dict) -> None:
     get_client().table("screener_snapshot").upsert(row, on_conflict="cycle,ticker").execute()
+
+
+# ── price_cache ────────────────────────────────────────────────────────────────
+
+def get_price_cache(tickers: list[str]) -> list[dict]:
+    return (
+        get_client().table("price_cache").select("*").in_("ticker", tickers).execute().data
+    ) or []
+
+
+def upsert_price_cache(rows: list[dict]) -> None:
+    get_client().table("price_cache").upsert(rows, on_conflict="ticker").execute()
