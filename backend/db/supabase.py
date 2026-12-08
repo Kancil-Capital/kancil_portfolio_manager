@@ -258,3 +258,24 @@ def insert_sentiments(sentiments: list[dict]) -> None:
     if not sentiments:
         return
     get_client().table("sentiments").insert(sentiments).execute()
+
+
+# ── screener_universe ──────────────────────────────────────────────────────────
+
+def get_screener_universe(cycle: str) -> list[dict]:
+    return (
+        get_client().table("screener_universe").select("*").eq("cycle", cycle).execute().data
+    ) or []
+
+
+def replace_screener_universe(cycle: str, rows: list[dict]) -> None:
+    """Upsert this cycle's rows, then delete listings that are no longer in it."""
+    get_client().table("screener_universe").upsert(rows, on_conflict="cycle,ticker").execute()
+    (
+        get_client()
+        .table("screener_universe")
+        .delete()
+        .eq("cycle", cycle)
+        .not_.in_("ticker", [r["ticker"] for r in rows])
+        .execute()
+    )
