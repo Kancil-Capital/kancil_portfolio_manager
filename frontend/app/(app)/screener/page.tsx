@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useScreener } from "@/hooks/useScreener";
+import { CompanyDrawer } from "@/components/screener/CompanyDrawer";
 import { InfoModal, LibraryModal } from "@/components/screener/MetricModals";
 import { ConfigModal } from "@/components/screener/Modal";
 import { type Editing } from "@/components/screener/FilterList";
@@ -40,10 +41,11 @@ export default function ScreenerPage() {
   const [showConfig, setShowConfig] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
   const [library, setLibrary] = useState<Target | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const { run, config, defaults } = screener;
   const editing: Editing | null = run && config && defaults
     ? { run, config, defaults, metrics: screener.metrics, setConfig: screener.setConfig,
-        onInfo: setInfo, onAdd: setLibrary }
+        onInfo: setInfo, onAdd: setLibrary, onSelect: setSelected }
     : null;
 
   // ← → move between steps, except while typing, sliding or in a dialog
@@ -102,6 +104,10 @@ export default function ScreenerPage() {
             </>
           )}
           <StepNav step={step} onGo={go} />
+          {selected && run.companies.some((c) => c.ticker === selected) && (
+            <CompanyDrawer c={run.companies.find((c) => c.ticker === selected)!} e={editing}
+              onClose={() => setSelected(null)} />
+          )}
           {info && screener.metrics[info] && (
             <InfoModal metric={screener.metrics[info]} onClose={() => setInfo(null)} />
           )}
