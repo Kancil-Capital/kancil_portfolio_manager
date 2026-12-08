@@ -279,3 +279,15 @@ def replace_screener_universe(cycle: str, rows: list[dict]) -> None:
         .not_.in_("ticker", [r["ticker"] for r in rows])
         .execute()
     )
+
+
+# ── screener_snapshot ──────────────────────────────────────────────────────────
+
+def get_screener_snapshots(cycle: str) -> list[dict]:
+    return (
+        get_client().table("screener_snapshot").select("*").eq("cycle", cycle).execute().data
+    ) or []
+
+
+def upsert_screener_snapshot(row: dict) -> None:
+    get_client().table("screener_snapshot").upsert(row, on_conflict="cycle,ticker").execute()
