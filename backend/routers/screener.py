@@ -16,6 +16,7 @@ from screener import pipeline, scrape, universe
 from screener.config import EligibilityFilter, Pathway, ScreenerConfig
 from screener.config_loader import get_config
 from screener.metrics import REGISTRY
+from screener.panels import get_panels
 from screener.pipeline import ScreenerRun
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,11 @@ class MetricDefinition(BaseModel):
     definition: str
     why: str
     limitations: str
+    interpretation: str
+    false_exclusions: str
+    slider: tuple[float, float, float]  # min, max, step for the threshold slider
+    default_op: str
+    default_threshold: float
 
 
 class ScreenerDefinitions(BaseModel):
@@ -74,17 +80,25 @@ def build_cycle(config: ScreenerConfig) -> None:
         _build_lock.release()
 
 
+def _metric_definition(m, panel) -> MetricDefinition:
+    return MetricDefinition(
+        key=m.key, label=m.label, unit=m.unit, factor=m.factor, definition=m.definition,
+        why=m.why, limitations=m.limitations, interpretation=panel.interpretation,
+        false_exclusions=panel.false_exclusions, slider=panel.slider,
+        default_op=panel.default.op, default_threshold=panel.default.threshold,
+    )
+
+
 @router.get("/definitions", response_model=ScreenerDefinitions,
             operation_id="getScreenerDefinitions")
 def get_definitions():
     config = get_config()
+    panels = get_panels()
     return ScreenerDefinitions(
         cycle=config.cycle, theme=config.theme.name, sectors=config.theme.sectors,
         regions=config.universe.regions, eligibility=config.eligibility,
         pathways=config.pathways,
-        metrics=[MetricDefinition(key=m.key, label=m.label, unit=m.unit, factor=m.factor,
-                                  definition=m.definition, why=m.why, limitations=m.limitations)
-                 for m in REGISTRY.values()],
+        metrics=[_metric_definition(m, panels[m.key]) for m in REGISTRY.values()],
     )
 
 
