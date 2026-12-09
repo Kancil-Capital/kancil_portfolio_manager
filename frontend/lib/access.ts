@@ -17,7 +17,7 @@ export function hasPermission(me: Me | undefined, permission: string): boolean {
 }
 
 /** Mirrors the backend: a member's group permissions, plus group.read on any
- * group for groups.read_all (the CIO's read-only View-as). */
+ * group for groups.read_all (an admin's read-only View-as). */
 export function hasGroupPermission(
   me: Me | undefined,
   groupId: string,
@@ -77,8 +77,6 @@ export function roleLabel(me: Me): string {
   switch (me.role) {
     case "admin":
       return "Admin";
-    case "cio":
-      return "CIO";
     case "readonly":
       return "Viewer";
     case "member":

@@ -8,7 +8,7 @@ import { PageSkeleton } from "@/components/access/RequirePermission";
 import { AccessCheckFailed, Forbidden } from "@/components/access/Forbidden";
 import { ComingSoon } from "@/components/access/ComingSoon";
 
-/** A team's dashboard: its members, plus the CIO read-only. */
+/** A team's dashboard: its members, plus admins read-only. */
 export default function GroupPage() {
   const { slug } = useParams<{ slug: string }>();
   const { me, isLoading, error } = useMe();

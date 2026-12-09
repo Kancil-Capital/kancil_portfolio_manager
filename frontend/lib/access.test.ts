@@ -16,8 +16,8 @@ import type { Me } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 const ALPHA = "a1a1a1a1-0000-0000-0000-000000000001";
 const BETA = "b2b2b2b2-0000-0000-0000-000000000002";
 const GROUP = ["group.read", "group.watchlist.edit"];
-const ADMIN = ["audit.read", "groups.manage", "research.read", "tickers.create",
-  "tickers.manage_any", "users.invite", "users.manage"];
+const ADMIN = ["audit.read", "dashboard.firm", "groups.manage", "groups.read_all",
+  "research.read", "tickers.create", "tickers.manage_any", "users.invite", "users.manage"];
 
 const me = (role: Me["role"], permissions: string[], groups: Me["groups"] = []): Me => ({
   user_id: "00000000-0000-0000-0000-000000000000",
@@ -30,7 +30,6 @@ const alpha = (role: "pm" | "analyst") => ({ id: ALPHA, slug: "alpha", name: "Al
 
 const seeded = {
   admin: me("admin", ADMIN),
-  cio: me("cio", [...ADMIN, "dashboard.firm", "groups.read_all"]),
   pm: me("member", ["research.read", "tickers.create"], [alpha("pm")]),
   analyst: me("member", ["research.read", "tickers.create"], [alpha("analyst")]),
   analyst2: me("member", ["research.read", "tickers.create"],
@@ -43,8 +42,7 @@ const RESEARCH = ["/research", "/calendar", "/news", "/tickers"];
 
 describe("landingPath", () => {
   test.each([
-    ["admin", "/admin"],
-    ["cio", "/overview"],
+    ["admin", "/overview"],
     ["pm", "/groups/alpha"],
     ["analyst", "/groups/alpha"],
     ["analyst2", "/groups/beta"],
@@ -59,12 +57,8 @@ describe("landingPath", () => {
 });
 
 describe("navFor", () => {
-  test("cio: overview and admin, then research", () => {
-    expect(navHrefs(seeded.cio)).toEqual([["Fund", ["/overview", "/admin"]], ["Research", RESEARCH]]);
-  });
-
-  test("admin: admin but no firm overview", () => {
-    expect(navHrefs(seeded.admin)).toEqual([["Fund", ["/admin"]], ["Research", RESEARCH]]);
+  test("admin: overview and admin, then research", () => {
+    expect(navHrefs(seeded.admin)).toEqual([["Fund", ["/overview", "/admin"]], ["Research", RESEARCH]]);
   });
 
   test("pm and analyst get the same nav", () => {
@@ -89,7 +83,6 @@ describe("navFor", () => {
 describe("roleLabel", () => {
   test.each([
     ["admin", "Admin"],
-    ["cio", "CIO"],
     ["pm", "Lead Analyst"],
     ["analyst", "Analyst"],
     ["viewer", "Viewer"],
@@ -104,8 +97,8 @@ describe("roleLabel", () => {
 
 describe("permissions", () => {
   test("hasPermission", () => {
-    expect(hasPermission(seeded.cio, "dashboard.firm")).toBe(true);
-    expect(hasPermission(seeded.admin, "dashboard.firm")).toBe(false);
+    expect(hasPermission(seeded.admin, "dashboard.firm")).toBe(true);
+    expect(hasPermission(seeded.viewer, "dashboard.firm")).toBe(false);
     expect(hasPermission(undefined, "research.read")).toBe(false);
   });
 
@@ -116,13 +109,12 @@ describe("permissions", () => {
   });
 
   test("groups.read_all reads every group but edits none (View-as)", () => {
-    expect(hasGroupPermission(seeded.cio, ALPHA, "group.read")).toBe(true);
-    expect(hasGroupPermission(seeded.cio, BETA, "group.read")).toBe(true);
-    expect(hasGroupPermission(seeded.cio, ALPHA, "group.watchlist.edit")).toBe(false);
+    expect(hasGroupPermission(seeded.admin, ALPHA, "group.read")).toBe(true);
+    expect(hasGroupPermission(seeded.admin, BETA, "group.read")).toBe(true);
+    expect(hasGroupPermission(seeded.admin, ALPHA, "group.watchlist.edit")).toBe(false);
   });
 
-  test("admin and viewer can't read a group", () => {
-    expect(hasGroupPermission(seeded.admin, ALPHA, "group.read")).toBe(false);
+  test("viewer can't read a group", () => {
     expect(hasGroupPermission(seeded.viewer, ALPHA, "group.read")).toBe(false);
     expect(hasGroupPermission(undefined, ALPHA, "group.read")).toBe(false);
   });
