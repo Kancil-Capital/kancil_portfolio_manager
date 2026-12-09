@@ -38,7 +38,7 @@ function FundOverview() {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <span className="text-xs uppercase tracking-widest" style={muted}>CIO</span>
+        <span className="text-xs uppercase tracking-widest" style={muted}>Fund</span>
         <h1 className="text-2xl font-semibold text-white">Fund overview</h1>
       </header>
       {isLoading || !overview ? <OverviewSkeleton /> : <OverviewBody overview={overview} />}

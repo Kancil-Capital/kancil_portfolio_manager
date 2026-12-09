@@ -1,4 +1,4 @@
--- Every group with its members, for the CIO's fund overview (issue #10).
+-- Every group with its members, for the admin's fund overview (issue #10).
 --
 -- service_role only, like the other public.authz_* functions: the backend calls
 -- it after checking dashboard.firm. Members are listed Lead Analysts (pm) first,

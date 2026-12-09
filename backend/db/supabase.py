@@ -376,7 +376,7 @@ def restore_group_ticker(group_id: str, row: dict) -> dict | None:
 
 def list_all_group_tickers(access_token: str) -> list[dict]:
     """Every group_tickers row the user may read: RLS returns all groups only
-    for groups.read_all (the CIO)."""
+    for groups.read_all (admins)."""
     client = user_client(access_token)
     try:
         return (
