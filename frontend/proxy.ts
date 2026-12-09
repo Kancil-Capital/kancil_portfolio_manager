@@ -32,8 +32,8 @@ export async function proxy(request: NextRequest) {
   }
 
   if (user && isAuthPage) {
-    // Already authenticated — skip login page
-    return NextResponse.redirect(new URL("/research", request.url));
+    // Already authenticated — skip login page; "/" picks the user's home page
+    return NextResponse.redirect(new URL("/", request.url));
   }
 
   return response;
