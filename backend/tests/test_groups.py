@@ -57,9 +57,8 @@ def _on_list(group: str) -> set[str]:
 @pytest.mark.parametrize("name, read, edit", [
     ("pm", 200, True),
     ("analyst", 200, True),     # same rights as the PM (CTO, 22 Nov)
-    ("cio", 200, False),        # View-as: reads every group, edits none
+    ("admin", 200, False),      # View-as: reads every group, edits none
     ("analyst2", 403, False),   # Beta can't see Alpha
-    ("admin", 403, False),
     ("viewer", 403, False),
 ])
 def test_alpha_list_access_matrix(scrapes, name, read, edit):
@@ -76,8 +75,8 @@ def test_without_a_token_is_401():
     assert r.status_code == 401
 
 
-def test_cio_reads_beta_too():
-    r = _list("cio", BETA_ID)
+def test_admin_reads_beta_too():
+    r = _list("admin", BETA_ID)
     assert r.status_code == 200
     assert {t["ticker"] for t in r.json()} == {"NVDA", "AAPL"}
 

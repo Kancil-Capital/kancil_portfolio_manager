@@ -12,7 +12,6 @@ create temp table ids (name text primary key, id uuid) on commit drop;
 insert into ids values
   ('admin',    '11111111-1111-1111-1111-111111111111'),
   ('analyst',  '22222222-2222-2222-2222-222222222222'),
-  ('cio',      '33333333-3333-3333-3333-333333333333'),
   ('pm',       '44444444-4444-4444-4444-444444444444'),
   ('analyst2', '55555555-5555-5555-5555-555555555555'),
   ('viewer',   '66666666-6666-6666-6666-666666666666'),
@@ -58,11 +57,11 @@ select is_empty(
   $$ select 1 from public.group_tickers where group_id = pg_temp.id('alpha') $$,
   'Beta analyst gets nothing when asking for Alpha directly');
 
-select pg_temp.login('cio');
-select is(pg_temp.visible(), 'alpha:ASML,alpha:NVDA,beta:AAPL,beta:NVDA', 'CIO reads every group');
-
 select pg_temp.login('admin');
-select is(pg_temp.visible(), '', 'admin (not in a group) sees no group lists');
+select is(pg_temp.visible(), 'alpha:ASML,alpha:NVDA,beta:AAPL,beta:NVDA', 'admin reads every group');
+
+select pg_temp.login('viewer');
+select is(pg_temp.visible(), '', 'a user in no group sees no group lists');
 
 select pg_temp.login('viewer');
 select is(pg_temp.visible(), '', 'readonly sees no group lists');
@@ -84,10 +83,10 @@ select throws_ok(
   $$ update public.group_tickers set added_by = 'x' where group_id = pg_temp.id('alpha') $$,
   '42501', null, 'an Alpha analyst cannot update directly');
 
-select pg_temp.login('cio');
+select pg_temp.login('admin');
 select throws_ok(
   $$ insert into public.group_tickers (group_id, ticker) values (pg_temp.id('beta'), 'ASML') $$,
-  '42501', null, 'the CIO cannot write directly either');
+  '42501', null, 'an admin cannot write directly either');
 
 reset role;
 

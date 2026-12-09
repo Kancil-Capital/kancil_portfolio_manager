@@ -10,7 +10,7 @@
 --
 -- Access:
 --   authenticated  SELECT, filtered by RLS to the groups the user may read
---                  (members, plus groups.read_all for the CIO's read-only View-as)
+--                  (members, plus groups.read_all for an admin's read-only View-as)
 --   service_role   the backend writes, after checking group.watchlist.edit
 -- Clients get no write grants, following the least-privilege grant policy.
 

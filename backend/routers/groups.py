@@ -5,7 +5,7 @@ POST   /api/groups/{group_id}/tickers            — add a ticker (tracks it fir
 DELETE /api/groups/{group_id}/tickers/{ticker}   — remove it from this group only
 
 Reading needs group.read: the group's members, plus groups.read_all, which gives
-the CIO a read-only view of every group. Changing the list needs
+admins a read-only view of every group. Changing the list needs
 group.watchlist.edit, which PMs and analysts both have.
 
 Reads run as the user (db.user_client), so RLS checks access again. Writes use
