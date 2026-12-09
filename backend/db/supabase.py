@@ -331,8 +331,9 @@ def add_group_ticker(group_id: str, ticker: str, user_id: str, email: str | None
     return rows[0] if rows else None
 
 
-def remove_group_ticker(group_id: str, ticker: str) -> bool:
-    """Remove a ticker from one group's list. The tracked ticker and other groups' lists stay."""
+def remove_group_ticker(group_id: str, ticker: str) -> dict | None:
+    """Remove a ticker from one group's list and return the row that was removed,
+    or None if it wasn't there. The tracked ticker and other groups' lists stay."""
     rows = (
         get_client()
         .table("group_tickers")
@@ -342,4 +343,23 @@ def remove_group_ticker(group_id: str, ticker: str) -> bool:
         .execute()
         .data
     )
-    return bool(rows)
+    return rows[0] if rows else None
+
+
+def restore_group_ticker(group_id: str, row: dict) -> dict | None:
+    """Put back a row returned by remove_group_ticker, with its original
+    attribution and date. None if the ticker is on the list again already."""
+    rows = (
+        get_client()
+        .table("group_tickers")
+        .upsert(
+            {"group_id": group_id, "ticker": row["ticker"],
+             "added_by_user_id": row.get("added_by_user_id"), "added_by": row.get("added_by"),
+             "added_at": row["added_at"]},
+            on_conflict="group_id,ticker",
+            ignore_duplicates=True,
+        )
+        .execute()
+        .data
+    )
+    return rows[0] if rows else None
