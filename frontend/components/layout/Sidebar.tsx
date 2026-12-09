@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart2, Calendar, Newspaper, List, CircleUser, LogOut } from "lucide-react";
+import { BarChart2, Calendar, Newspaper, List, CircleUser, LogOut, TextSearch } from "lucide-react";
 import { signOutThisBrowser } from "@/lib/signOut";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -11,6 +11,7 @@ const navItems = [
   { label: "Research", href: "/research", icon: BarChart2 },
   { label: "Calendar", href: "/calendar", icon: Calendar },
   { label: "News", href: "/news", icon: Newspaper },
+  { label: "Sentiment Portal", href: "/sentiment-portal", icon: TextSearch },
   { label: "Tickers", href: "/tickers", icon: List },
 ];
 
