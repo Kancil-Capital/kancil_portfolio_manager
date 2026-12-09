@@ -13,7 +13,7 @@ import pytest
 
 import db.supabase as db
 from routers import groups, overview
-from tests.helpers import ALPHA_ID, BETA_ID, auth_header, client_for, token_for
+from tests.helpers import ALPHA_ID, BETA_ID, SEEDED_IDS, auth_header, client_for, token_for
 
 NOW = datetime.now(timezone.utc)
 
@@ -66,6 +66,28 @@ def test_only_dashboard_firm_opens_the_overview(prices, name, code):
     if code == 403:
         assert r.json() == {"detail": "Missing permission: dashboard.firm"}
         assert prices == []
+
+
+def test_dashboard_firm_alone_is_not_enough(prices, monkeypatch):
+    # RLS only returns every team's list to groups.read_all, so without it the
+    # overview would show every team empty; it refuses instead
+    principal = {**db.get_principal(SEEDED_IDS["admin"]),
+                 "permissions": ["research.read", "dashboard.firm"]}
+    monkeypatch.setattr(db, "get_principal", lambda _uid: principal)
+    r = _get("admin")
+    assert r.status_code == 403
+    assert r.json() == {"detail": "Missing permission: groups.read_all"}
+
+
+def test_tickers_of_a_team_missing_from_the_roster_are_left_out(prices, monkeypatch):
+    # A team created between the roster read and the list read: Beta is unknown
+    alpha_only = [g for g in db.list_groups() if g["slug"] == "alpha"]
+    monkeypatch.setattr(db, "list_groups", lambda: alpha_only)
+    body = _get("admin").json()
+    assert [t["slug"] for t in body["teams"]] == ["alpha"]
+    assert [(t["ticker"], t["teams"]) for t in body["tickers"]] == [
+        ("ASML", ["alpha"]), ("NVDA", ["alpha"])]
+    assert sorted(prices) == ["ASML", "NVDA"]       # no snapshot for Beta's AAPL
 
 
 def test_without_a_token_is_401():

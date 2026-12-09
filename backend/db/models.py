@@ -251,6 +251,13 @@ class GroupTicker(BaseModel):
     sentiment_ready: bool
 
 
+class GroupRef(BaseModel):
+    """A team's id, short name and name: enough to open its page."""
+    id: UUID
+    slug: str
+    name: str
+
+
 class AddGroupTickerRequest(BaseModel):
     ticker: str
 

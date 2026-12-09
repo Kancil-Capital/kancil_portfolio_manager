@@ -27,9 +27,8 @@ import {
   removeGroupTicker,
   restoreGroupTicker,
   useGetGroupDashboard,
+  useListGroups,
 } from "@/lib/generated/groups/groups";
-import { useGetOverview } from "@/lib/generated/overview/overview";
-import { teamBySlug } from "@/lib/overview";
 import type { GroupDashboardTicker } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 import { PageSkeleton } from "@/components/access/RequirePermission";
 import { AccessCheckFailed, Forbidden } from "@/components/access/Forbidden";
@@ -66,10 +65,12 @@ export default function GroupPage() {
 /** Read-only View-as for a team the user isn't in (groups.read_all). No role to
  * pick: viewing someone else's team is always read-only (CTO, 22 Nov). */
 function ViewAs({ slug }: { slug: string }) {
-  const { data, error, isLoading } = useGetOverview({ swr: { revalidateOnFocus: false } });
+  // Just the team list (same groups.read_all as the page), not the fund overview
+  // with its market data
+  const { data, error, isLoading } = useListGroups({ swr: { revalidateOnFocus: false } });
   if (isLoading) return <PageSkeleton />;
   if (error) return isForbidden(error) ? <Forbidden /> : <AccessCheckFailed />;
-  const team = teamBySlug(data?.data, slug);
+  const team = data?.status === 200 ? data.data.find((g) => g.slug === slug) : undefined;
   if (!team) {
     return <Forbidden title="No team with that name" detail="It may have been renamed or removed. Pick a team from the fund overview." />;
   }

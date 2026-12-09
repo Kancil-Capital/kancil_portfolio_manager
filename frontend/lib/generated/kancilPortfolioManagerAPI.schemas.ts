@@ -81,6 +81,15 @@ export interface GroupDashboard {
   news: ArticleWithTickers[];
 }
 
+/**
+ * A team's id, short name and name: enough to open its page.
+ */
+export interface GroupRef {
+  id: string;
+  slug: string;
+  name: string;
+}
+
 export interface GroupTicker {
   ticker: string;
   name: string;

@@ -1,10 +1,12 @@
 """
 routers/overview.py
 GET /api/overview — the fund overview: every team's progress and the tickers
-tracked across teams. Needs dashboard.firm (admins).
+tracked across teams. Needs dashboard.firm and groups.read_all (admins have both).
 
-Read-only. Group lists are read as the user (RLS lets groups.read_all see every
-group); the team roster comes from the service-only authz_list_groups.
+Read-only. Group lists are read as the user, and RLS only returns every group to
+groups.read_all, which is why that is required too: with dashboard.firm alone
+every team would look empty. The team roster comes from the service-only
+authz_list_groups.
 Market snapshots are the same cached ones the team dashboards use.
 """
 
@@ -33,10 +35,14 @@ def _parse_time(value) -> datetime | None:
 @router.get("", response_model=Overview, operation_id="getOverview")
 def get_overview(
     _: Principal = Depends(require_permission("dashboard.firm")),
+    __: Principal = Depends(require_permission("groups.read_all")),
     token: str = Depends(get_bearer_token),
 ) -> Overview:
     groups = db.list_groups()
-    rows = db.list_all_group_tickers(token)
+    known = {str(g["id"]) for g in groups}
+    # A team created between the two reads isn't in the roster yet; leave its rows
+    # out rather than counting tickers that no team shows
+    rows = [r for r in db.list_all_group_tickers(token) if str(r["group_id"]) in known]
     week_ago = datetime.now(timezone.utc) - timedelta(days=7)
 
     by_group: dict[str, list[dict]] = defaultdict(list)
@@ -64,9 +70,7 @@ def get_overview(
         entry = by_ticker.setdefault(r["ticker"], {
             "name": (r.get("tracked_tickers") or {}).get("name") or r["ticker"], "teams": set(),
         })
-        slug = slug_of.get(str(r["group_id"]))
-        if slug:
-            entry["teams"].add(slug)
+        entry["teams"].add(slug_of[str(r["group_id"])])
 
     symbols = sorted(by_ticker, key=lambda t: (-len(by_ticker[t]["teams"]), t))
     with ThreadPoolExecutor(max_workers=8) as pool:
