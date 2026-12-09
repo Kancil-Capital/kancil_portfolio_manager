@@ -29,12 +29,12 @@ from tests.helpers import (
 )
 
 # What the authz migration grants each role (the matrix itself is also tested by pgTAP)
-_ADMIN = ["audit.read", "groups.manage", "research.read", "tickers.create",
-          "tickers.manage_any", "users.invite", "users.manage"]
+_ADMIN = ["audit.read", "dashboard.firm", "groups.manage", "groups.read_all",
+          "research.read", "tickers.create", "tickers.manage_any", "users.invite",
+          "users.manage"]
 _MEMBER = ["research.read", "tickers.create"]
 PERMISSIONS = {
     "admin": _ADMIN,
-    "cio": sorted(_ADMIN + ["dashboard.firm", "groups.read_all"]),
     "pm": _MEMBER, "analyst": _MEMBER, "analyst2": _MEMBER,
     "viewer": ["research.read"],
 }
@@ -76,7 +76,6 @@ def _me(name: str, token: str | None = None):
 
 @pytest.mark.parametrize("name, role, groups", [
     ("admin", "admin", []),
-    ("cio", "cio", []),
     ("pm", "member", [("alpha", "pm")]),
     ("analyst", "member", [("alpha", "analyst")]),
     ("analyst2", "member", [("beta", "analyst")]),
@@ -113,7 +112,7 @@ def test_me_without_token_is_401():
 
 @pytest.fixture
 def viewer_claims_a_role():
-    """The viewer sets user_metadata.role = "cio" on their own account, which any
+    """The viewer sets user_metadata.role = "admin" on their own account, which any
     user can do through Supabase Auth, then logs in again. Undone afterwards."""
 
     def set_role(value):
@@ -123,7 +122,7 @@ def viewer_claims_a_role():
                       json={"data": {"role": value}}, timeout=10)
         r.raise_for_status()
 
-    set_role("cio")
+    set_role("admin")
     yield login("viewer")
     set_role(None)
 
@@ -131,7 +130,7 @@ def viewer_claims_a_role():
 def test_a_role_the_user_gave_themselves_is_ignored(viewer_claims_a_role):
     import jwt
     claims = jwt.decode(viewer_claims_a_role, options={"verify_signature": False})
-    assert claims["user_metadata"]["role"] == "cio"  # the token really carries it
+    assert claims["user_metadata"]["role"] == "admin"  # the token really carries it
     r = _me("viewer", viewer_claims_a_role)
     assert r.json()["role"] == "readonly"
     assert "users.manage" not in r.json()["permissions"]
@@ -144,7 +143,7 @@ def _probe(method: str, path: str, name: str):
 
 
 @pytest.mark.parametrize("name, code", [
-    ("admin", 200), ("cio", 200), ("pm", 403), ("analyst", 403), ("viewer", 403),
+    ("admin", 200), ("pm", 403), ("analyst", 403), ("viewer", 403),
 ])
 def test_require_permission(name, code):
     r = _probe("GET", "/probe/users", name)
@@ -163,8 +162,7 @@ def test_require_permission_without_token_is_401():
     ("analyst2", ALPHA_ID, 403, 403),    # Beta analyst can't see Alpha
     ("analyst2", BETA_ID, 200, 200),
     ("pm", BETA_ID, 403, 403),
-    ("cio", ALPHA_ID, 200, 403),         # View-as: read every group, write none
-    ("admin", ALPHA_ID, 403, 403),
+    ("admin", ALPHA_ID, 200, 403),       # View-as: read every group, write none
     ("viewer", ALPHA_ID, 403, 403),
 ])
 def test_require_group_permission(name, group, read, edit):
@@ -180,7 +178,7 @@ def test_require_group_permission_rejects_a_malformed_group_id():
 
 
 def test_has_group_read_all_implies_only_group_read():
-    p = Principal(user_id=uuid4(), email=None, role="cio",
+    p = Principal(user_id=uuid4(), email=None, role="admin",
                   permissions=frozenset({"groups.read_all"}), groups=())
     g = uuid4()
     assert p.has_group(g, "group.read")

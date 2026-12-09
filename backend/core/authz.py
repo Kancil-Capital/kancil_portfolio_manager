@@ -40,10 +40,10 @@ log = logging.getLogger(__name__)
 
 PRINCIPAL_TTL_SECONDS = 30.0
 
-AppRole = Literal["admin", "cio", "member", "readonly"]
+AppRole = Literal["admin", "member", "readonly"]
 GroupRole = Literal["pm", "analyst"]
 
-APP_ROLES: frozenset[str] = frozenset({"admin", "cio", "member", "readonly"})
+APP_ROLES: frozenset[str] = frozenset({"admin", "member", "readonly"})
 GROUP_ROLES: frozenset[str] = frozenset({"pm", "analyst"})
 
 
@@ -74,7 +74,7 @@ class Principal:
 
     def has_group(self, group_id: UUID, permission: str) -> bool:
         """Mirrors authz.user_has_group_permission: a member's group permissions,
-        plus group.read on any group for groups.read_all (CIO View-as, read-only).
+        plus group.read on any group for groups.read_all (admin View-as, read-only).
 
         Unlike the SQL version this doesn't check that the group exists, so an
         endpoint opened by groups.read_all must still 404 on an unknown group.

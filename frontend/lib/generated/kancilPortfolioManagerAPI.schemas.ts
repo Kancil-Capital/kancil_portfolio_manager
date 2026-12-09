@@ -88,7 +88,6 @@ export type MeRole = typeof MeRole[keyof typeof MeRole];
 
 export const MeRole = {
   admin: 'admin',
-  cio: 'cio',
   member: 'member',
   readonly: 'readonly',
 } as const;

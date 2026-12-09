@@ -235,6 +235,6 @@ class MeGroup(BaseModel):
 class Me(BaseModel):
     user_id: UUID
     email: str | None
-    role: Literal["admin", "cio", "member", "readonly"]
+    role: Literal["admin", "member", "readonly"]
     groups: list[MeGroup]
     permissions: list[str]  # global permissions only; group ones are on each group
