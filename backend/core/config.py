@@ -9,6 +9,9 @@ class Settings(BaseSettings):
 
     supabase_url: str = ""
     supabase_secret_key: str = ""
+    # Publishable (anon) key: the backend reads group content as the user with it,
+    # so Postgres RLS checks access a second time
+    supabase_publishable_key: str = ""
     # Required, 32+ characters: PyJWT accepts tokens signed with an empty or short
     # HS256 key, so a missing or weak secret must stop the app from starting.
     supabase_jwt_secret: str = Field(min_length=32)

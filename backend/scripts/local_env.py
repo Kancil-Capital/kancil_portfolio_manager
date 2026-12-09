@@ -22,6 +22,7 @@ MAPPING = {
     BACKEND / ".env.local": {
         "SUPABASE_URL": "API_URL",
         "SUPABASE_SECRET_KEY": "SECRET_KEY",
+        "SUPABASE_PUBLISHABLE_KEY": "PUBLISHABLE_KEY",
         "SUPABASE_JWT_SECRET": "JWT_SECRET",
     },
     FRONTEND / ".env.local": {
