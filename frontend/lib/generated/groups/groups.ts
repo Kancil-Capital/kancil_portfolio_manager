@@ -316,3 +316,82 @@ export const useRemoveGroupTicker = <TError = HTTPValidationError>(
     ...query
   }
 }
+/**
+ * Undo a remove: put the ticker back as it was, if it was removed in the last
+few minutes and nobody has added it again.
+ * @summary Restore Group Ticker
+ */
+export type restoreGroupTickerResponse201 = {
+  data: GroupTicker
+  status: 201
+}
+
+export type restoreGroupTickerResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type restoreGroupTickerResponseSuccess = (restoreGroupTickerResponse201) & {
+  headers: Headers;
+};
+export type restoreGroupTickerResponseError = (restoreGroupTickerResponse422) & {
+  headers: Headers;
+};
+
+export type restoreGroupTickerResponse = (restoreGroupTickerResponseSuccess | restoreGroupTickerResponseError)
+
+export const getRestoreGroupTickerUrl = (groupId: string,
+    ticker: string,) => {
+
+
+
+
+  return `/api/groups/${groupId}/tickers/${ticker}/restore`
+}
+
+export const restoreGroupTicker = async (groupId: string,
+    ticker: string, options?: RequestInit): Promise<restoreGroupTickerResponse> => {
+
+  return fetcher<restoreGroupTickerResponse>(getRestoreGroupTickerUrl(groupId,ticker),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getRestoreGroupTickerMutationFetcher = (groupId: string,
+    ticker: string, options?: SecondParameter<typeof fetcher>) => {
+  return (_: Key, __: { arg: Arguments }) => {
+    return restoreGroupTicker(groupId, ticker, options);
+  }
+}
+export const getRestoreGroupTickerMutationKey = (groupId: string,
+    ticker: string,) => [`/api/groups/${groupId}/tickers/${ticker}/restore`] as const;
+
+export type RestoreGroupTickerMutationResult = NonNullable<Awaited<ReturnType<typeof restoreGroupTicker>>>
+
+/**
+ * @summary Restore Group Ticker
+ */
+export const useRestoreGroupTicker = <TError = HTTPValidationError>(
+  groupId: string,
+    ticker: string, options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof restoreGroupTicker>>, TError, Key, Arguments, Awaited<ReturnType<typeof restoreGroupTicker>>> & { swrKey?: string }, request?: SecondParameter<typeof fetcher>}
+) => {
+
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const swrKey = swrOptions?.swrKey ?? getRestoreGroupTickerMutationKey(groupId,ticker);
+  const swrFn = getRestoreGroupTickerMutationFetcher(groupId,ticker, requestOptions);
+
+  const query = useSWRMutation(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}

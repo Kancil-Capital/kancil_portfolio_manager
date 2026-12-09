@@ -10,6 +10,8 @@ import { isForbidden } from "@/lib/apiError";
 import {
   addErrorMessage,
   formatChange,
+  REFRESH_MS,
+  undoErrorMessage,
   kpis,
   newsFor,
   nextSort,
@@ -22,6 +24,7 @@ import { formatEarningsDate, formatRelativeTime, formatSentiment, sentimentColor
 import {
   addGroupTicker,
   removeGroupTicker,
+  restoreGroupTicker,
   useGetGroupDashboard,
 } from "@/lib/generated/groups/groups";
 import type { GroupDashboardTicker, MeGroup } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
@@ -63,8 +66,9 @@ export default function GroupPage() {
 }
 
 function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }) {
+  // The server caches market data for 15 minutes, so that's how often it's worth asking
   const { data, error, isLoading, mutate } = useGetGroupDashboard(group.id, {
-    swr: { revalidateOnFocus: false },
+    swr: { revalidateOnFocus: false, refreshInterval: REFRESH_MS },
   });
   const [sort, setSort] = useState<Sort>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -72,8 +76,10 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
   const [addError, setAddError] = useState("");
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
 
-  if (error) return isForbidden(error) ? <Forbidden /> : <AccessCheckFailed />;
+  // A failed refresh keeps the page you're looking at; only a failed first load replaces it
+  if (error && !data) return isForbidden(error) ? <Forbidden /> : <AccessCheckFailed />;
 
   // fetcher throws on non-2xx, so a response here is the 200 one
   const dashboard = data?.status === 200 ? data.data : undefined;
@@ -89,7 +95,6 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
     try {
       await addGroupTicker(group.id, { ticker });
       setDraft("");
-      setUndo(null);
       await mutate();
     } catch (e) {
       setAddError(addErrorMessage(e, ticker));
@@ -101,6 +106,7 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
   async function remove(ticker: string) {
     setBusy(true);
     setAddError("");
+    setConfirming(null);
     try {
       await removeGroupTicker(group.id, ticker);
       setUndo(ticker);
@@ -108,6 +114,22 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
       await mutate();
     } catch {
       setAddError(`Couldn't remove ${ticker}. Try again in a moment.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Puts the ticker back as it was, with its original "Added by" and date
+  async function undoRemove(ticker: string) {
+    setBusy(true);
+    setAddError("");
+    try {
+      await restoreGroupTicker(group.id, ticker);
+      setUndo(null);
+      await mutate();
+    } catch (e) {
+      setAddError(undoErrorMessage(e, ticker));
+      setUndo(null);
     } finally {
       setBusy(false);
     }
@@ -122,6 +144,12 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
         <h1 className="text-2xl font-semibold text-white">{group.name} investment list</h1>
       </header>
 
+      {error && data && (
+        <div role="alert" className="rounded-md border px-4 py-2 text-sm" style={{ ...panel, color: "#fca5a5" }}>
+          Couldn&apos;t refresh the list just now. What you see may be out of date.
+        </div>
+      )}
+
       {undo && (
         <div
           role="status"
@@ -132,15 +160,25 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
             <span style={mono}>{undo}</span> removed from {group.name}. Other teams tracking it keep
             their data.
           </span>
-          <button
-            type="button"
-            onClick={() => add(undo)}
-            disabled={busy}
-            className="h-10 rounded-md border px-3 text-sm text-white"
-            style={{ borderColor: "#4b5563" }}
-          >
-            Undo
-          </button>
+          <span className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => undoRemove(undo)}
+              disabled={busy}
+              className="h-10 rounded-md border px-3 text-sm text-white disabled:opacity-50"
+              style={{ borderColor: "#4b5563" }}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => setUndo(null)}
+              className="h-10 rounded-md px-3 text-sm"
+              style={muted}
+            >
+              Dismiss
+            </button>
+          </span>
         </div>
       )}
 
@@ -154,7 +192,7 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
         <Kpi
           label="Earnings in 14 days"
           value={isLoading ? null : String(k.earningsSoon.length)}
-          sub={k.earningsSoon.map((r) => r.ticker).join(", ") || "None"}
+          sub={isLoading ? undefined : k.earningsSoon.map((r) => r.ticker).join(", ") || "None"}
         />
         <Kpi label="Added this week" value={isLoading ? null : `+${k.addedThisWeek}`} />
       </section>
@@ -223,7 +261,7 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
                   <SortHeader label="Sentiment 7D" sortKey="sentiment" sort={sort} onSort={setSort} />
                   <th className="px-2 py-2 font-medium">Next earnings</th>
                   <th className="px-2 py-2 font-medium">Added by</th>
-                  {canEdit && <th className="w-12 px-2 py-2"><span className="sr-only">Remove</span></th>}
+                  {canEdit && <th className="px-2 py-2"><span className="sr-only">Remove</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -249,6 +287,9 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
                     selected={selected === r.ticker}
                     onSelect={() => setSelected(selected === r.ticker ? null : r.ticker)}
                     onRemove={canEdit ? () => remove(r.ticker) : undefined}
+                    confirming={confirming === r.ticker}
+                    onAskRemove={canEdit ? () => setConfirming(r.ticker) : undefined}
+                    onCancelRemove={() => setConfirming(null)}
                     busy={busy}
                   />
                 ))}
@@ -302,7 +343,7 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
                 {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
               </div>
             ) : newsFor(news, selected).length === 0 ? (
-              <p className="p-4 text-sm" style={muted}>No articles yet. The nightly pull runs at 22:00 UTC.</p>
+              <p className="p-4 text-sm" style={muted}>No articles yet.</p>
             ) : (
               newsFor(news, selected).map((a) => (
                 <div key={a.id} className="flex flex-col gap-1 border-t px-4 py-3" style={{ borderColor: "#374151" }}>
@@ -368,12 +409,18 @@ function TickerRow({
   selected,
   onSelect,
   onRemove,
+  confirming,
+  onAskRemove,
+  onCancelRemove,
   busy,
 }: {
   row: GroupDashboardTicker;
   selected: boolean;
   onSelect: () => void;
   onRemove?: () => void;
+  confirming: boolean;
+  onAskRemove?: () => void;
+  onCancelRemove: () => void;
   busy: boolean;
 }) {
   const s = row.snapshot;
@@ -407,18 +454,41 @@ function TickerRow({
       <td className="px-2 py-2" style={muted}>
         {row.added_by?.split("@")[0] ?? "—"}
       </td>
-      {onRemove && (
+      {onRemove && onAskRemove && (
         <td className="px-2 py-2">
-          <button
-            type="button"
-            onClick={onRemove}
-            disabled={busy}
-            aria-label={`Remove ${row.ticker} from the list`}
-            className="flex h-11 w-11 items-center justify-center rounded-md disabled:opacity-50"
-            style={muted}
-          >
-            <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
+          {confirming ? (
+            <span className="flex items-center justify-end gap-1">
+              <button
+                type="button"
+                onClick={onRemove}
+                disabled={busy}
+                aria-label={`Confirm removing ${row.ticker} from the list`}
+                className="h-11 rounded-md px-3 text-xs font-medium text-white disabled:opacity-50"
+                style={{ background: "#b91c1c" }}
+              >
+                Remove
+              </button>
+              <button
+                type="button"
+                onClick={onCancelRemove}
+                className="h-11 rounded-md px-3 text-xs"
+                style={muted}
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onAskRemove}
+              disabled={busy}
+              aria-label={`Remove ${row.ticker} from the list`}
+              className="flex h-11 w-11 items-center justify-center rounded-md disabled:opacity-50"
+              style={muted}
+            >
+              <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          )}
         </td>
       )}
     </tr>

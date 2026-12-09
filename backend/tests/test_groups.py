@@ -17,6 +17,9 @@ from tests.helpers import ALPHA_ID, BETA_ID, SEEDED_IDS, auth_header, client_for
 @pytest.fixture(autouse=True)
 def _restore(restore_tickers):
     """Every test here may change the watchlists; put them back afterwards."""
+    groups.clear_removed()
+    yield
+    groups.clear_removed()
 
 
 @pytest.fixture
@@ -134,7 +137,8 @@ def test_add_a_new_symbol_needs_tickers_create(scrapes, monkeypatch):
     monkeypatch.setattr(db, "get_principal", lambda _uid: no_create)
     r = _add("analyst", "AMZN")
     assert r.status_code == 403
-    assert r.json() == {"detail": "Missing permission: tickers.create"}
+    assert r.json() == {
+        "detail": "AMZN isn't tracked yet, and you can't start tracking new tickers"}
     assert scrapes == [] and db.get_tracked_ticker("AMZN") is None
     assert _add("analyst", "MU").status_code == 201   # tracked already: fine
 
@@ -166,6 +170,68 @@ def test_remove_a_ticker_not_on_the_list_is_404():
     assert r.json() == {"detail": "MU is not on this group's list"}
 
 
+# ── Undo ───────────────────────────────────────────────────────────────────────
+
+def _restore_call(name: str, ticker: str, group: str = ALPHA_ID):
+    return _call("POST", f"/api/groups/{group}/tickers/{ticker}/restore", name)
+
+
+def _row(group: str, ticker: str) -> dict:
+    return db.get_client().table("group_tickers").select("*").eq(
+        "group_id", group).eq("ticker", ticker).single().execute().data
+
+
+def test_undo_puts_the_ticker_back_with_its_original_attribution():
+    before = _row(ALPHA_ID, "NVDA")                        # added by analyst@
+    assert _remove("pm", "NVDA").status_code == 204        # removed by someone else
+    r = _restore_call("pm", "NVDA")
+    assert r.status_code == 201
+    after = _row(ALPHA_ID, "NVDA")
+    assert after["added_by_user_id"] == SEEDED_IDS["analyst"] == before["added_by_user_id"]
+    assert after["added_by"] == "analyst@kancil.test"
+    assert after["added_at"] == before["added_at"]
+    assert r.json()["added_by_user_id"] == SEEDED_IDS["analyst"]
+
+
+def test_undo_only_works_once():
+    _remove("pm", "NVDA")
+    assert _restore_call("pm", "NVDA").status_code == 201
+    assert _restore_call("pm", "NVDA").status_code == 404
+
+
+def test_undo_without_a_remove_is_404():
+    r = _restore_call("pm", "NVDA")
+    assert r.status_code == 404
+    assert r.json() == {"detail": "Nothing to undo for NVDA"}
+
+
+def test_undo_expires(monkeypatch):
+    now = [9000.0]
+    monkeypatch.setattr(groups.time, "monotonic", lambda: now[0])
+    _remove("pm", "NVDA")
+    now[0] += groups.UNDO_TTL_SECONDS + 1
+    assert _restore_call("pm", "NVDA").status_code == 404
+    assert "NVDA" not in _on_list(ALPHA_ID)
+
+
+def test_undo_after_someone_added_it_again_is_409(scrapes):
+    _remove("pm", "NVDA")
+    assert _add("pm", "NVDA").status_code == 201
+    assert _restore_call("pm", "NVDA").status_code == 409
+
+
+def test_undo_is_per_group():
+    _remove("pm", "NVDA")                                  # Alpha's
+    assert _restore_call("analyst2", "NVDA", BETA_ID).status_code == 404
+
+
+def test_undo_needs_edit_rights_on_the_group():
+    _remove("pm", "NVDA")
+    assert _restore_call("analyst2", "NVDA").status_code == 403    # Beta analyst, Alpha list
+    assert _restore_call("admin", "NVDA").status_code == 403       # View-as is read-only
+    assert "NVDA" not in _on_list(ALPHA_ID)
+
+
 # ── db helpers ─────────────────────────────────────────────────────────────────
 
 def test_user_client_needs_the_publishable_key(monkeypatch):
@@ -184,14 +250,19 @@ class FakeYfinance:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.periods: list[str] = []
+        # What the real get_raw_price_df does when yfinance fails or has too few
+        # rows: it catches the error and returns None
         self.broken = False
+        self.closes = [100.0, 102.0]
 
-    def price_df(self, ticker, period="5d"):
+    def price_df(self, ticker, period="6mo"):
         import pandas as pd
         self.calls.append(("price", ticker))
+        self.periods.append(period)
         if self.broken:
-            raise RuntimeError("yfinance down")
-        return pd.DataFrame({"close": [100.0, 102.0]})
+            return None
+        return pd.DataFrame({"close": self.closes})
 
     def earnings(self, tickers, days_ahead=90):
         self.calls.append(("earnings", tickers[0]))
@@ -246,6 +317,33 @@ def test_dashboard_news_is_the_teams_newest_first_without_duplicates(yfinance):
     assert all({"NVDA", "ASML"} & set(a["tickers"]) for a in news)
 
 
+def test_an_article_about_several_of_the_teams_tickers_lists_them_all(yfinance):
+    # seed.sql article 5 is tagged ASML and NVDA; each ticker's own query returns
+    # it with only that ticker, so the rows have to be merged
+    news = {a["id"]: a for a in _dashboard("pm").json()["news"]}
+    assert news["5"]["tickers"] == ["ASML", "NVDA"]
+
+
+def test_every_ticker_has_its_own_news_not_just_the_newest_overall(yfinance):
+    news = _dashboard("pm").json()["news"]
+    for symbol in ("NVDA", "ASML"):
+        assert any(symbol in a["tickers"] for a in news)
+    assert len(news) > 6, "more than the page shows, so selecting a ticker can filter"
+
+
+def test_merge_news_combines_tickers_and_averages_sentiment():
+    row = {"id": "1", "title": "t", "url": "u", "source": "s", "timestamp": "2026-12-01",
+           "confidence": 0.9}
+    merged = groups.merge_news({
+        "NVDA": [{**row, "tickers": ["NVDA"], "sentiment": 0.5, "affected": "NVDA"}],
+        "ASML": [{**row, "tickers": ["ASML"], "sentiment": -0.1, "affected": "ASML"}],
+    })
+    assert len(merged) == 1
+    assert merged[0].tickers == ["ASML", "NVDA"]
+    assert merged[0].sentiment == 0.2
+    assert merged[0].affected is None
+
+
 def test_dashboard_reads_the_list_as_the_caller(yfinance, monkeypatch):
     tokens = []
     real = db.list_group_tickers
@@ -284,6 +382,35 @@ def test_a_failed_lookup_leaves_its_fields_empty(yfinance):
     for row in r.json()["tickers"]:
         assert row["snapshot"]["price"] is None and row["snapshot"]["change_pct"] is None
         assert row["snapshot"]["next_earnings"] == "2026-12-05"   # other lookups still ran
+
+
+def test_a_snapshot_without_a_price_is_not_cached(yfinance):
+    yfinance.broken = True
+    _dashboard("analyst")
+    yfinance.broken = False                    # yfinance recovers
+    rows = _dashboard("analyst").json()["tickers"]
+    assert all(r["snapshot"]["price"] == 102.0 for r in rows)
+    assert len([c for c in yfinance.calls if c[0] == "price"]) == 4   # 2 tickers, tried twice
+
+
+def test_prices_ask_for_enough_history_to_have_two_closes(yfinance):
+    _dashboard("analyst")
+    assert set(yfinance.periods) == {"1mo"}
+
+
+def test_a_nan_close_does_not_break_the_dashboard(yfinance):
+    yfinance.closes = [100.0, 102.0, float("nan")]
+    r = _dashboard("analyst")
+    assert r.status_code == 200
+    assert {t["snapshot"]["price"] for t in r.json()["tickers"]} == {102.0}
+    assert {t["snapshot"]["change_pct"] for t in r.json()["tickers"]} == {0.02}
+
+
+def test_only_nan_closes_leave_the_price_empty(yfinance):
+    yfinance.closes = [float("nan"), float("nan")]
+    r = _dashboard("analyst")
+    assert r.status_code == 200
+    assert {t["snapshot"]["price"] for t in r.json()["tickers"]} == {None}
 
 
 def test_an_empty_list_makes_no_market_calls(yfinance):

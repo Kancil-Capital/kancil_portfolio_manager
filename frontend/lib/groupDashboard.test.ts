@@ -3,10 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { ApiError } from "@/lib/apiError";
 import {
   addErrorMessage,
+  errorDetail,
   formatChange,
   kpis,
   newsFor,
   nextSort,
+  undoErrorMessage,
   sortRows,
   upcomingEarnings,
 } from "@/lib/groupDashboard";
@@ -116,10 +118,33 @@ describe("messages and formatting", () => {
     [409, "AMZN is already on this team's list."],
     [422, "Enter a valid symbol, e.g. AMZN or BRK.B."],
     [404, "Couldn't find a listed company for AMZN."],
-    [403, "You can't add tickers to this team's list."],
     [500, "Couldn't add AMZN. Try again in a moment."],
   ])("add error %i", (status, message) => {
     expect(addErrorMessage(new ApiError(status, "{}"), "AMZN")).toBe(message);
+  });
+
+  test("the two kinds of 403 on add are told apart by the detail", () => {
+    const notAllowed = new ApiError(403, '{"detail":"Missing group permission: group.watchlist.edit"}');
+    expect(addErrorMessage(notAllowed, "AMZN")).toBe("You can't edit this team's list.");
+    const newSymbol = new ApiError(
+      403, `{"detail":"AMZN isn't tracked yet, and you can't start tracking new tickers"}`);
+    expect(addErrorMessage(newSymbol, "AMZN")).toBe(
+      "AMZN isn't tracked yet, and you can't start tracking new tickers.");
+    expect(addErrorMessage(new ApiError(403, "not json"), "AMZN")).toBe("You can't edit this team's list.");
+  });
+
+  test("errorDetail reads the detail text only", () => {
+    expect(errorDetail(new ApiError(403, '{"detail":"nope"}'))).toBe("nope");
+    expect(errorDetail(new ApiError(422, '{"detail":[{"msg":"x"}]}'))).toBeNull();
+    expect(errorDetail(new ApiError(500, "<html>"))).toBeNull();
+  });
+
+  test.each([
+    [404, "AMZN can't be restored any more. Add it again instead."],
+    [409, "AMZN is already back on this team's list."],
+    [500, "Couldn't restore AMZN. Try again in a moment."],
+  ])("undo error %i", (status, message) => {
+    expect(undoErrorMessage(new ApiError(status, "{}"), "AMZN")).toBe(message);
   });
 
   test("a network error gets the generic message", () => {
