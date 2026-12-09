@@ -103,6 +103,25 @@ def test_delete(name, expected):
     assert (db.get_tracked_ticker("NVDA") is None) == (expected == 204)
 
 
+@pytest.mark.parametrize("raw", ["NV%20DA", "A" * 16, "%24%24"])
+def test_patch_and_delete_validate_the_symbol_like_research_does(raw):
+    assert patch("analyst", raw).status_code == 422
+    assert delete("analyst", raw).status_code == 422
+    assert db.get_tracked_ticker("NVDA") is not None
+
+
+def test_a_ticker_deleted_during_the_update_is_404_not_500(monkeypatch):
+    real = db.get_tracked_ticker
+    calls = []
+
+    def vanishing(symbol):
+        calls.append(symbol)
+        return real(symbol) if len(calls) == 1 else None    # gone by the re-read
+
+    monkeypatch.setattr(db, "get_tracked_ticker", vanishing)
+    assert patch("analyst").status_code == 404
+
+
 def test_unknown_ticker_is_404():
     assert patch("admin", "zzzz").status_code == 404
     assert delete("admin", "zzzz").status_code == 404

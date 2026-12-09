@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { ApiError } from "@/lib/apiError";
 import {
   addErrorMessage,
-  errorDetail,
   formatChange,
   kpis,
   newsFor,
@@ -133,10 +132,12 @@ describe("messages and formatting", () => {
     expect(addErrorMessage(new ApiError(403, "not json"), "AMZN")).toBe("You can't edit this team's list.");
   });
 
-  test("errorDetail reads the detail text only", () => {
-    expect(errorDetail(new ApiError(403, '{"detail":"nope"}'))).toBe("nope");
-    expect(errorDetail(new ApiError(422, '{"detail":[{"msg":"x"}]}'))).toBeNull();
-    expect(errorDetail(new ApiError(500, "<html>"))).toBeNull();
+  test("the daily cap shows the API's own text, since trying again won't help", () => {
+    const capped = new ApiError(
+      429, '{"detail":"You can add up to 5 new tickers a day. Try again tomorrow."}');
+    expect(addErrorMessage(capped, "AMZN")).toBe("You can add up to 5 new tickers a day. Try again tomorrow.");
+    expect(addErrorMessage(new ApiError(429, "{}"), "AMZN")).toBe(
+      "You've reached today's limit for adding new tickers. Try again tomorrow.");
   });
 
   test.each([
