@@ -44,6 +44,16 @@ def _symbol(ticker: str) -> str:
     return symbol
 
 
+def _over_the_cap() -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=(
+            f"You can add up to {settings.new_tickers_per_user_per_day} new tickers "
+            "a day. Try again tomorrow."
+        ),
+    )
+
+
 def _get_or_create_ticker(ticker: str, principal: Principal) -> dict:
     """
     Return the tracked_tickers row. If the ticker is new, insert it and trigger
@@ -62,19 +72,19 @@ def _get_or_create_ticker(ticker: str, principal: Principal) -> dict:
         )
     user_id = str(principal.user_id)
 
+    # Over the cap: turn the request away before the yfinance lookup, which would
+    # otherwise run again on every retry (the research page retries on errors)
+    if not ticker_quota.has_room(user_id):
+        raise _over_the_cap()
+
     # New ticker — get metadata from yfinance (a typo 404s without using a slot)
     info = market_service.get_ticker_info(ticker)
     if not info:
         raise HTTPException(status_code=404, detail=f"Ticker '{ticker}' not found")
 
-    if not ticker_quota.take(user_id):
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                f"You can add up to {settings.new_tickers_per_user_per_day} new tickers "
-                "a day. Try again tomorrow."
-            ),
-        )
+    day = ticker_quota.take(user_id)
+    if day is None:                 # used up by a parallel request since the check
+        raise _over_the_cap()
 
     name = info.get("longName") or info.get("shortName") or ticker
     sector = info.get("sector") or ""
@@ -88,12 +98,12 @@ def _get_or_create_ticker(ticker: str, principal: Principal) -> dict:
             added_by=added_by, added_by_user_id=user_id,
         )
     except Exception:
-        ticker_quota.give_back(user_id)
+        ticker_quota.give_back(user_id, day)
         raise
 
     if not created:
         # Someone added it a moment ago, and their request started the scrape
-        ticker_quota.give_back(user_id)
+        ticker_quota.give_back(user_id, day)
         tracked = db.get_tracked_ticker(ticker)
         if not tracked:
             raise HTTPException(status_code=409, detail=f"'{ticker}' changed while being added")

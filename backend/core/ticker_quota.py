@@ -30,24 +30,33 @@ def _used(user_id: str, today: date) -> int:
     return used if day == today else 0
 
 
-def take(user_id: str) -> bool:
-    """Use one of today's slots. False (and nothing used) if none are left."""
+def has_room(user_id: str) -> bool:
+    """Is a slot left today? Doesn't use one, so a request can be turned away
+    before it does any expensive work."""
+    with _lock:
+        return _used(user_id, _today()) < settings.new_tickers_per_user_per_day
+
+
+def take(user_id: str) -> date | None:
+    """Use one of today's slots and return the UTC day it was charged to, or None
+    (and nothing used) if none are left. Pass the day to give_back()."""
     today = _today()
     with _lock:
         used = _used(user_id, today)
         if used >= settings.new_tickers_per_user_per_day:
-            return False
+            return None
         _counts[user_id] = (today, used + 1)
-        return True
+        return today
 
 
-def give_back(user_id: str) -> None:
-    """Return a slot taken by take(), e.g. when the ticker wasn't created after all."""
-    today = _today()
+def give_back(user_id: str, day: date) -> None:
+    """Return the slot take() charged to `day`, e.g. when the ticker wasn't created
+    after all. Only if the count is still that day's: after midnight UTC the slot
+    belongs to a day that has already reset, and today's count must not drop."""
     with _lock:
-        used = _used(user_id, today)
-        if used > 0:
-            _counts[user_id] = (today, used - 1)
+        stored_day, used = _counts.get(user_id, (day, 0))
+        if stored_day == day and used > 0:
+            _counts[user_id] = (day, used - 1)
 
 
 def clear() -> None:

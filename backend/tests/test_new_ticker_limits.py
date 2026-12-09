@@ -194,6 +194,27 @@ def test_cap_stops_new_tickers_but_not_tracked_ones(scrapes):
     assert create("ZZC", "pm")["ticker"] == "ZZC"
 
 
+def test_over_the_cap_does_no_yfinance_lookup(scrapes, monkeypatch):
+    lookups = []
+    real = research.market_service.get_ticker_info
+    monkeypatch.setattr(research.market_service, "get_ticker_info",
+                        lambda t: lookups.append(t) or real(t))
+    create("ZZA"), create("ZZB")                        # the whole daily cap
+    lookups.clear()
+    for _ in range(3):                                  # the page retries
+        with pytest.raises(HTTPException) as e:
+            create("ZZC")
+        assert e.value.status_code == 429
+    assert lookups == []
+
+
+def test_a_typo_over_the_cap_is_still_a_429_not_a_404(scrapes):
+    create("ZZA"), create("ZZB")
+    with pytest.raises(HTTPException) as e:
+        create("NOTREAL")
+    assert e.value.status_code == 429
+
+
 def test_deleting_a_ticker_does_not_free_a_slot(scrapes):
     create("ZZA")
     db.delete_tracked_ticker("ZZA")
@@ -205,16 +226,33 @@ def test_deleting_a_ticker_does_not_free_a_slot(scrapes):
 
 
 def test_quota_take_and_give_back():
-    assert ticker_quota.take("u") and ticker_quota.take("u")
+    day = ticker_quota.take("u")
+    assert day and ticker_quota.take("u")
     assert not ticker_quota.take("u")
-    ticker_quota.give_back("u")
+    ticker_quota.give_back("u", day)
     assert ticker_quota.take("u")
     assert not ticker_quota.take("u")
 
 
 def test_give_back_never_goes_below_zero():
-    ticker_quota.give_back("u")
+    ticker_quota.give_back("u", ticker_quota._today())
     assert ticker_quota.take("u") and ticker_quota.take("u") and not ticker_quota.take("u")
+
+
+def test_has_room_does_not_use_a_slot():
+    assert ticker_quota.has_room("u") and ticker_quota.has_room("u") and ticker_quota.has_room("u")
+    assert ticker_quota.take("u") and ticker_quota.take("u")
+    assert not ticker_quota.has_room("u")
+
+
+def test_a_slot_charged_yesterday_is_not_returned_to_today(monkeypatch):
+    # take() just before midnight UTC, the insert fails just after
+    monkeypatch.setattr(ticker_quota, "_today", lambda: date(2026, 12, 1))
+    yesterday = ticker_quota.take("u")
+    monkeypatch.setattr(ticker_quota, "_today", lambda: date(2026, 12, 2))
+    assert ticker_quota.take("u")                       # today's first slot
+    ticker_quota.give_back("u", yesterday)              # must not touch today's count
+    assert ticker_quota.take("u") and not ticker_quota.take("u")   # cap is 2: both used
 
 
 def test_quota_resets_on_a_new_utc_day(monkeypatch):

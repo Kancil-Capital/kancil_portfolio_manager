@@ -15,6 +15,12 @@ create index tracked_tickers_added_by_user_id_idx
 
 -- Backfill from the email recorded at the time. A row whose email matches no
 -- account keeps a null owner.
+--
+-- This runs once, when the migration deploys. Until the new backend is live, the
+-- old one still adds tickers with an email only, and those rows keep a null owner,
+-- so their adders couldn't change or delete them. Deploy the backend right after
+-- this migration, or run the update below again (it only touches null owners) once
+-- the new backend is serving.
 update public.tracked_tickers t
 set added_by_user_id = u.id
 from auth.users u

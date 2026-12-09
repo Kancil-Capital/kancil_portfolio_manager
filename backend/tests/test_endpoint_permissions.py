@@ -17,8 +17,9 @@ import pytest
 from fastapi.routing import APIRoute
 
 import db.supabase as db
+from core import authz
 from routers import admin, calendar, groups, me, news, overview, research, tickers
-from tests.helpers import auth_header, client_for, make_token, token_for
+from tests.helpers import SEEDED_IDS, auth_header, client_for, make_token, token_for
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +32,24 @@ OPEN_TO_EVERY_USER = {"getMe"}
 PUBLIC = {("GET", "/api/health")}
 
 ROUTES = [r for router in ROUTERS for r in router.routes if isinstance(r, APIRoute)]
+
+
+def test_a_disabled_account_is_refused_on_the_shared_research_routes_too():
+    """The ticker, research, news and calendar routes used to need only a valid
+    token, so a token issued before an account was disabled kept working there."""
+    token = token_for("viewer")
+    client = client_for(*ROUTERS)
+    assert client.get("/api/tickers", headers=auth_header(token)).status_code == 200
+    db.set_banned(SEEDED_IDS["viewer"], True)
+    try:
+        authz.invalidate_principal(SEEDED_IDS["viewer"])          # what the admin console does
+        for path in ("/api/tickers", "/api/tickers/symbols", "/api/news", "/api/calendar"):
+            r = client.get(path, headers=auth_header(token))
+            assert (r.status_code, r.json()) == (403, {"detail": "This account is disabled"}), path
+    finally:
+        db.set_banned(SEEDED_IDS["viewer"], False)
+        authz.invalidate_principal(SEEDED_IDS["viewer"])
+    assert client.get("/api/tickers", headers=auth_header(token)).status_code == 200
 
 
 def _url(path: str) -> str:

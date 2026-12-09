@@ -152,7 +152,7 @@ def test_add_a_new_symbol_needs_tickers_create(scrapes, monkeypatch):
     r = _add("analyst", "AMZN")
     assert r.status_code == 403
     assert r.json() == {
-        "detail": "AMZN isn't tracked yet, and you can't start tracking new tickers"}
+        "detail": "'AMZN' isn't tracked yet, and adding tickers needs tickers.create"}
     assert scrapes == [] and db.get_tracked_ticker("AMZN") is None
     assert _add("analyst", "MU").status_code == 201   # tracked already: fine
 
