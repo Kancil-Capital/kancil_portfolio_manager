@@ -1,7 +1,7 @@
 """
 PATCH and DELETE on /api/tickers/{ticker} (issues #12, #6): the user who added
 the ticker, by user id, while they still have tickers.create; or anyone with
-tickers.manage_any (admin, cio). Roles in the token are never read (see
+tickers.manage_any (admin). Roles in the token are never read (see
 test_authz.py for a role a user gave themselves).
 
 Against local Supabase: seed.sql's NVDA was added by analyst@ and AAPL has no
@@ -48,7 +48,6 @@ def delete(name: str, ticker: str = "nvda"):
     ("analyst2", False),
     ("viewer", False),
     ("admin", True),      # tickers.manage_any
-    ("cio", True),        # tickers.manage_any
 ])
 def test_can_manage(name, allowed):
     assert tickers._can_manage(db.get_tracked_ticker("NVDA"), principal(name)) is allowed
@@ -66,7 +65,7 @@ def test_ticker_with_no_owner_needs_manage_any():
     aapl = db.get_tracked_ticker("AAPL")
     assert aapl["added_by_user_id"] is None
     assert tickers._can_manage(aapl, principal("analyst")) is False
-    assert tickers._can_manage(aapl, principal("cio")) is True
+    assert tickers._can_manage(aapl, principal("admin")) is True
 
 
 @pytest.fixture
@@ -86,7 +85,7 @@ def test_an_owner_demoted_to_viewer_loses_it(analyst_demoted_to_viewer):
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("name, expected", [
-    ("analyst", 200), ("admin", 200), ("cio", 200), ("pm", 403), ("analyst2", 403), ("viewer", 403),
+    ("analyst", 200), ("admin", 200), ("pm", 403), ("analyst2", 403), ("viewer", 403),
 ])
 def test_patch_status(name, expected):
     r = patch(name)
@@ -97,7 +96,7 @@ def test_patch_status(name, expected):
 
 
 @pytest.mark.parametrize("name, expected", [
-    ("analyst", 204), ("admin", 204), ("cio", 204), ("pm", 403), ("analyst2", 403), ("viewer", 403),
+    ("analyst", 204), ("admin", 204), ("pm", 403), ("analyst2", 403), ("viewer", 403),
 ])
 def test_delete(name, expected):
     assert delete(name).status_code == expected
@@ -105,8 +104,8 @@ def test_delete(name, expected):
 
 
 def test_unknown_ticker_is_404():
-    assert patch("cio", "zzzz").status_code == 404
-    assert delete("cio", "zzzz").status_code == 404
+    assert patch("admin", "zzzz").status_code == 404
+    assert delete("admin", "zzzz").status_code == 404
 
 
 def test_without_research_read_nothing_is_reachable(monkeypatch):
@@ -125,7 +124,7 @@ def test_without_research_read_nothing_is_reachable(monkeypatch):
 
 @pytest.mark.parametrize("name, can_manage_nvda, can_manage_aapl", [
     ("analyst", True, False), ("pm", False, False), ("viewer", False, False),
-    ("cio", True, True), ("admin", True, True),
+    ("admin", True, True),
 ])
 def test_list_reports_can_manage(name, can_manage_nvda, can_manage_aapl):
     r = client_for(tickers.router).get("/api/tickers", headers=auth_header(token_for(name)))
