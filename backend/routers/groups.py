@@ -243,16 +243,10 @@ def add_group_ticker(
 ) -> GroupTicker:
     symbol = _symbol(body.ticker)
 
-    tracked = db.get_tracked_ticker(symbol)
-    if tracked is None:
-        # A symbol nobody tracks yet: start tracking it once, firm-wide, the same
-        # way the research page does (one data pull, however many groups add it)
-        if not principal.has("tickers.create"):
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                f"{symbol} isn't tracked yet, and you can't start tracking new tickers",
-            )
-        tracked = _get_or_create_ticker(symbol, added_by=principal.email)
+    # A symbol nobody tracks yet is tracked once, firm-wide, the same way the research
+    # page does it (one data pull, however many groups add it). That path also
+    # checks tickers.create and the daily cap, so the rules live in one place.
+    tracked = _get_or_create_ticker(symbol, principal)
 
     row = db.add_group_ticker(str(group_id), symbol, str(principal.user_id), principal.email)
     if row is None:

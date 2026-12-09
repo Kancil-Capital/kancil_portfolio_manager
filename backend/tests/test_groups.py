@@ -140,7 +140,8 @@ def test_add_a_new_symbol_tracks_it_once(scrapes):
     assert _add("pm", "AMZN").status_code == 201
     assert _add("analyst2", "AMZN", BETA_ID).status_code == 201
     assert scrapes == ["AMZN"]
-    assert db.get_tracked_ticker("AMZN")["added_by"] == "pm@kancil.test"
+    amzn = db.get_tracked_ticker("AMZN")
+    assert (amzn["added_by"], amzn["added_by_user_id"]) == ("pm@kancil.test", SEEDED_IDS["pm"])
 
 
 def test_add_a_new_symbol_needs_tickers_create(scrapes, monkeypatch):
@@ -151,7 +152,7 @@ def test_add_a_new_symbol_needs_tickers_create(scrapes, monkeypatch):
     r = _add("analyst", "AMZN")
     assert r.status_code == 403
     assert r.json() == {
-        "detail": "AMZN isn't tracked yet, and you can't start tracking new tickers"}
+        "detail": "'AMZN' isn't tracked yet, and adding tickers needs tickers.create"}
     assert scrapes == [] and db.get_tracked_ticker("AMZN") is None
     assert _add("analyst", "MU").status_code == 201   # tracked already: fine
 

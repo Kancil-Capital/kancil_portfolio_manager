@@ -1,6 +1,6 @@
 /** Pure helpers for the group dashboard (/groups/[slug]). */
 
-import { ApiError } from "@/lib/apiError";
+import { ApiError, errorDetail } from "@/lib/apiError";
 import type {
   ArticleWithTickers,
   GroupDashboardTicker,
@@ -74,22 +74,16 @@ export function newsFor(news: ArticleWithTickers[], selected: string | null, lim
 /** How often the page asks again: the server caches market data for 15 minutes. */
 export const REFRESH_MS = 15 * 60 * 1000;
 
-/** The API's `detail` text from an error body, if it has one. */
-export function errorDetail(error: ApiError): string | null {
-  try {
-    const detail = (JSON.parse(error.body) as { detail?: unknown }).detail;
-    return typeof detail === "string" ? detail : null;
-  } catch {
-    return null;
-  }
-}
-
 /** A message for a failed add, from the API's status and detail. */
 export function addErrorMessage(error: unknown, symbol: string): string {
   if (error instanceof ApiError) {
     if (error.status === 409) return `${symbol} is already on this team's list.`;
     if (error.status === 422) return "Enter a valid symbol, e.g. AMZN or BRK.B.";
     if (error.status === 404) return `Couldn't find a listed company for ${symbol}.`;
+    // Over the daily cap for new tickers: retrying won't help until tomorrow
+    if (error.status === 429) {
+      return errorDetail(error) ?? "You've reached today's limit for adding new tickers. Try again tomorrow.";
+    }
     if (error.status === 403) {
       // Two different refusals: not allowed to edit this list at all, or allowed
       // to edit it but not to start tracking a symbol nobody tracks yet
