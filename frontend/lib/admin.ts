@@ -16,6 +16,17 @@ export const ROLE_LABEL: Record<AdminUser["role"], string> = {
 
 export const GROUP_ROLE_LABEL = { pm: "Lead Analyst", analyst: "Analyst" } as const;
 
+/** Older audit pages, with the id of the first page's last entry they continue from. */
+export type OlderAudit = { boundary: number | null; entries: AuditEntry[]; done: boolean };
+
+/** The older entries that still follow `firstPage`. If the first page was refetched
+ * and now ends somewhere else (new entries pushed the boundary), what was loaded
+ * no longer joins up with it, so it's dropped and "Load older" starts again. */
+export function olderFor(loaded: OlderAudit, firstPage: AuditEntry[]): OlderAudit {
+  const boundary = firstPage.length ? firstPage[firstPage.length - 1].id : null;
+  return loaded.boundary === boundary ? loaded : { boundary, entries: [], done: false };
+}
+
 /** admin is only ever changed from a direct database session. */
 export function isProtected(user: Pick<AdminUser, "role">): boolean {
   return user.role === "admin";

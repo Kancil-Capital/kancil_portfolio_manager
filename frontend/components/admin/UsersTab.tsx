@@ -27,15 +27,19 @@ export function UsersTab({ myId, canInviteToTeam }: { myId: string; canInviteToT
   const list = users.data?.status === 200 ? users.data.data : [];
   const teams = groups.data?.status === 200 ? groups.data.data : [];
 
-  async function run(action: () => Promise<unknown>, ok: string) {
+  /** Runs a change and reports whether it worked, so a form only clears its
+   * input (or closes) on success and keeps what the admin typed otherwise. */
+  async function run(action: () => Promise<unknown>, ok: string): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       await action();
       setNotice({ message: ok, kind: "ok" });
       await Promise.all([users.mutate(), canInviteToTeam ? groups.mutate() : null]);
+      return true;
     } catch (e) {
       setNotice({ message: adminErrorMessage(e), kind: "error" });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -111,7 +115,7 @@ function InviteForm({
   busy: boolean;
   teams: { id: string; name: string }[];
   canInviteToTeam: boolean;
-  onInvite: (email: string, role: "member" | "readonly", groupId: string) => Promise<void>;
+  onInvite: (email: string, role: "member" | "readonly", groupId: string) => Promise<boolean>;
 }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"member" | "readonly">("member");
@@ -124,7 +128,7 @@ function InviteForm({
       style={panel}
       onSubmit={async (e) => {
         e.preventDefault();
-        await onInvite(email.trim(), role, role === "member" ? groupId : "");
+        if (!(await onInvite(email.trim(), role, role === "member" ? groupId : ""))) return;
         setEmail("");
         setGroupId("");
       }}
