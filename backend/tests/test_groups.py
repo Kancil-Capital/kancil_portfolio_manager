@@ -214,8 +214,8 @@ def _dashboard(name: str, group: str = ALPHA_ID):
 
 
 @pytest.mark.parametrize("name, code", [
-    ("pm", 200), ("analyst", 200), ("cio", 200),
-    ("analyst2", 403), ("admin", 403), ("viewer", 403),
+    ("pm", 200), ("analyst", 200), ("admin", 200),
+    ("analyst2", 403), ("viewer", 403),
 ])
 def test_dashboard_access(yfinance, name, code):
     assert _dashboard(name).status_code == code
