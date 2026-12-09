@@ -25,6 +25,12 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
 
   const isAuthPage = pathname.startsWith("/login");
+  // Invite links land here before the browser has a session cookie: the page
+  // reads the session from the URL fragment itself. Signed-in users can use it
+  // to change their password, so it's open either way.
+  const isSetPassword = pathname === "/set-password";
+
+  if (isSetPassword) return response;
 
   if (!user && !isAuthPage) {
     // Unauthenticated — redirect to login

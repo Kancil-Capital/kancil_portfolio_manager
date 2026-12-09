@@ -32,6 +32,7 @@ Full guide: `docs/database_workflow.md`. Database `make` targets need Docker.
 - Alpha Vantage free tier: 25 calls/day, 1/second. Always go through `eps_service` (90-day `eps_cache` + throttle); never call it on page load.
 - PEAD signals are computed on demand and cached in memory for 12h. There is no table for them.
 - Access control lives in the `authz` schema (not exposed via the API): roles admin/member/readonly, groups with pm/analyst, and a permission matrix stored as data. Change it only through `public.authz_*` functions (service_role). admin can only be granted from a direct DB session (SQL editor/psql). The rules are listed at the top of the authz migration.
+- Invites (`POST /api/admin/users`) email a link to `{APP_URL}/set-password`. `APP_URL` must be set on the backend, and that address must be in Supabase Auth's redirect URLs (local: `config.toml`); without the redirect entry the link falls back to the bare site URL, and invites are refused while `APP_URL` is unset against a remote Supabase.
 - Every new table needs RLS and explicit grants in the same migration: new objects get no grants to `anon`/`authenticated` by default, and `make db-test` fails on a table without RLS.
 - Auth: the backend accepts Supabase JWTs signed HS256 (shared secret) or ES256 (JWKS). Local Supabase issues ES256.
 
