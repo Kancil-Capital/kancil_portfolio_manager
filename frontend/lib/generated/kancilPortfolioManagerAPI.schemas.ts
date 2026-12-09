@@ -83,6 +83,39 @@ export interface LagCorrelation {
   significant: boolean;
 }
 
+export type MeRole = typeof MeRole[keyof typeof MeRole];
+
+
+export const MeRole = {
+  admin: 'admin',
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export type MeGroupRole = typeof MeGroupRole[keyof typeof MeGroupRole];
+
+
+export const MeGroupRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface MeGroup {
+  id: string;
+  slug: string;
+  name: string;
+  role: MeGroupRole;
+  permissions: string[];
+}
+
+export interface Me {
+  user_id: string;
+  email: string | null;
+  role: MeRole;
+  groups: MeGroup[];
+  permissions: string[];
+}
+
 export interface NewsResponse {
   articles: ArticleWithTickers[];
   total: number;

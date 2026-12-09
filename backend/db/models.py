@@ -3,6 +3,9 @@ db/models.py
 All Pydantic response models for the Kancil Portfolio Manager API.
 """
 
+from typing import Literal
+from uuid import UUID
+
 from pydantic import BaseModel, Field
 
 # ── Price ──────────────────────────────────────────────────────────────────────
@@ -217,3 +220,21 @@ class EpsRecord(BaseModel):
     eps_surprise_pct: float | None
     sue: float | None
     fetched_at: str
+
+
+# ── Me ─────────────────────────────────────────────────────────────────────────
+
+class MeGroup(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    role: Literal["pm", "analyst"]
+    permissions: list[str]
+
+
+class Me(BaseModel):
+    user_id: UUID
+    email: str | None
+    role: Literal["admin", "member", "readonly"]
+    groups: list[MeGroup]
+    permissions: list[str]  # global permissions only; group ones are on each group
