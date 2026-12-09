@@ -86,6 +86,13 @@ def _authz_errors():
 
 def set_password_url() -> str:
     """Where the invite link lands: the page where new people choose a password."""
+    if settings.invite_links_would_point_at_localhost:
+        # Left at the local default against a remote Supabase, every invite email
+        # would link to localhost and nobody could finish signing up
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "APP_URL isn't set on the server, so invite links would point at localhost",
+        )
     return f"{settings.app_url.rstrip('/')}/set-password"
 
 
@@ -123,8 +130,9 @@ def invite_user(
     # failure below, deleted). Refuse any address that already has an account.
     if any((u.get("email") or "").lower() == email for u in db.list_users()):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{email} already has an account")
+    redirect_to = set_password_url()
     try:
-        user_id = db.invite_user(email, set_password_url())
+        user_id = db.invite_user(email, redirect_to)
     except AuthApiError as e:
         if e.code in _EMAIL_TAKEN:
             raise HTTPException(

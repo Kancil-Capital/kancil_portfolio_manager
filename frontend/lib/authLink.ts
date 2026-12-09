@@ -10,10 +10,20 @@
 
 export type AuthLink =
   | { kind: "session"; accessToken: string; refreshToken: string; type: string | null }
-  | { kind: "error"; message: string }
+  | { kind: "error"; code: string | null; message: string; description: string | null }
   | { kind: "none" };
 
 export const MIN_PASSWORD_LENGTH = 8;
+
+const EXPIRED = "This link has expired or has already been used. Ask an admin to send you a new invite.";
+const FAILED = "This link didn't work. Ask an admin to send you a new invite.";
+
+/** What to tell the person for an error code. Fixed texts only: the link's own
+ * `error_description` is whatever the sender of the link wrote, so it is never
+ * shown (the page logs it instead). */
+export function linkErrorMessage(code: string | null): string {
+  return code === "otp_expired" ? EXPIRED : FAILED;
+}
 
 export function parseAuthFragment(hash: string): AuthLink {
   const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
@@ -21,10 +31,9 @@ export function parseAuthFragment(hash: string): AuthLink {
     const code = params.get("error_code");
     return {
       kind: "error",
-      message:
-        code === "otp_expired"
-          ? "This link has expired or has already been used. Ask an admin to send you a new invite."
-          : params.get("error_description") || "This link didn't work. Ask an admin to send you a new invite.",
+      code,
+      message: linkErrorMessage(code),
+      description: params.get("error_description"),
     };
   }
   const accessToken = params.get("access_token");

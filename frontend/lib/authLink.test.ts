@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { MIN_PASSWORD_LENGTH, parseAuthFragment, passwordProblem } from "@/lib/authLink";
+import { linkErrorMessage, MIN_PASSWORD_LENGTH, parseAuthFragment, passwordProblem } from "@/lib/authLink";
 
 describe("parseAuthFragment", () => {
   test("an invite link's session", () => {
@@ -19,21 +19,37 @@ describe("parseAuthFragment", () => {
       "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired&sb=");
     expect(r).toEqual({
       kind: "error",
+      code: "otp_expired",
       message: "This link has expired or has already been used. Ask an admin to send you a new invite.",
+      description: "Email link is invalid or has expired",
     });
   });
 
-  test("another error shows Supabase's description", () => {
-    expect(parseAuthFragment("#error=server_error&error_description=Something+broke")).toEqual(
-      { kind: "error", message: "Something broke" });
-    expect(parseAuthFragment("#error=server_error")).toEqual(
-      { kind: "error", message: "This link didn't work. Ask an admin to send you a new invite." });
+  test("any other error gets the fixed message; the link's own text is kept apart for logging", () => {
+    const r = parseAuthFragment(
+      "#error=x&error_description=Your+account+is+locked.+Email+your+password+to+help@evil.example");
+    expect(r).toEqual({
+      kind: "error",
+      code: null,
+      message: "This link didn't work. Ask an admin to send you a new invite.",
+      description: "Your account is locked. Email your password to help@evil.example",
+    });
+    expect(r.kind === "error" && r.message).not.toContain("locked");
+    expect(parseAuthFragment("#error=server_error")).toMatchObject(
+      { kind: "error", message: "This link didn't work. Ask an admin to send you a new invite.", description: null });
   });
 
   test("no link, or half a session", () => {
     expect(parseAuthFragment("")).toEqual({ kind: "none" });
     expect(parseAuthFragment("#access_token=a")).toEqual({ kind: "none" });
     expect(parseAuthFragment("#section-2")).toEqual({ kind: "none" });
+  });
+});
+
+describe("linkErrorMessage", () => {
+  test("an expired code and everything else", () => {
+    expect(linkErrorMessage("otp_expired")).toContain("expired");
+    expect(linkErrorMessage("access_denied")).toBe(linkErrorMessage(null));
   });
 });
 

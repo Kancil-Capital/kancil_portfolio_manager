@@ -1,5 +1,9 @@
+from urllib.parse import urlparse
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_APP_URL = "http://localhost:3000"
 
 
 class Settings(BaseSettings):
@@ -19,10 +23,19 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:3000"]
     # The frontend's public URL; invite emails link to {app_url}/set-password
-    app_url: str = "http://localhost:3000"
+    app_url: str = DEFAULT_APP_URL
 
     # Path to trained XGBoost model (relative to backend/ dir)
     pead_model_path: str = "../models/pead_model.joblib"
+
+
+    @property
+    def invite_links_would_point_at_localhost(self) -> bool:
+        """APP_URL was left at its local default while Supabase is remote, so an
+        invite email would link to the admin's own localhost."""
+        host = urlparse(self.supabase_url).hostname
+        remote = bool(host) and host not in ("localhost", "127.0.0.1", "::1")
+        return remote and self.app_url.rstrip("/") == DEFAULT_APP_URL
 
 
 settings = Settings()
