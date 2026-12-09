@@ -16,7 +16,7 @@ const user = (id: string, role: AdminUser["role"], extra: Partial<AdminUser> = {
   user_id: id, email: `${id}@kancil.test`, role, disabled: false, invited: false,
   created_at: null, last_sign_in_at: null, groups: [], ...extra,
 });
-const USERS = [user("admin", "admin"), user("cio", "cio"), user("pm", "member"),
+const USERS = [user("admin", "admin"), user("pm", "member"),
   user("analyst", "member"), user("viewer", "readonly"), user("gone", "member", { disabled: true })];
 const ALPHA: AdminGroup = { id: "a", slug: "alpha", name: "Alpha", members: [
   { user_id: "pm", email: "pm@kancil.test", role: "pm" },
@@ -29,18 +29,18 @@ const entry = (action: string, extra: Partial<AuditEntry> = {}): AuditEntry => (
 });
 
 describe("who can be edited", () => {
-  test("admin and cio are protected", () => {
-    expect(USERS.filter(isProtected).map((u) => u.user_id)).toEqual(["admin", "cio"]);
+  test("admin is protected", () => {
+    expect(USERS.filter(isProtected).map((u) => u.user_id)).toEqual(["admin"]);
   });
 
-  test("nobody edits themselves or an admin/cio account", () => {
+  test("nobody edits themselves or an admin account", () => {
     expect(USERS.filter((u) => canEditAccount(u, "admin")).map((u) => u.user_id)).toEqual(
       ["pm", "analyst", "viewer", "gone"]);
-    expect(canEditAccount(USERS[3], "analyst")).toBe(false);
+    expect(canEditAccount(USERS[2], "analyst")).toBe(false);
   });
 
   test("addable users: not in the team, not disabled, not me", () => {
-    expect(addableUsers(USERS, ALPHA, "cio").map((u) => u.user_id)).toEqual(["admin", "viewer"]);
+    expect(addableUsers(USERS, ALPHA, "viewer").map((u) => u.user_id)).toEqual(["admin"]);
   });
 });
 

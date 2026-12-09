@@ -34,7 +34,6 @@ export type AdminUserRole = typeof AdminUserRole[keyof typeof AdminUserRole];
 
 export const AdminUserRole = {
   admin: 'admin',
-  cio: 'cio',
   member: 'member',
   readonly: 'readonly',
 } as const;

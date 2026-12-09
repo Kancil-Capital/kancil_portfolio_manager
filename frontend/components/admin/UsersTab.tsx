@@ -98,7 +98,7 @@ export function UsersTab({ myId, canInviteToTeam }: { myId: string; canInviteToT
           </table>
         </div>
         <p className="border-t px-4 py-3 text-xs" style={{ ...muted, ...line }}>
-          Admin and CIO accounts are only changed from a direct database session, and nobody can change their own role.
+          Admin accounts are only changed from a direct database session, and nobody can change their own role.
         </p>
       </section>
     </div>

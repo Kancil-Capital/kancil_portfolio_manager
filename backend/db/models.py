@@ -324,7 +324,7 @@ class AdminUserGroup(BaseModel):
 class AdminUser(BaseModel):
     user_id: UUID
     email: str | None
-    role: Literal["admin", "cio", "member", "readonly"]
+    role: Literal["admin", "member", "readonly"]
     disabled: bool
     invited: bool                   # hasn't accepted the invite yet
     created_at: str | None
