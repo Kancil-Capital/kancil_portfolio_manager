@@ -81,6 +81,15 @@ export interface GroupDashboard {
   news: ArticleWithTickers[];
 }
 
+/**
+ * A team's id, short name and name: enough to open its page.
+ */
+export interface GroupRef {
+  id: string;
+  slug: string;
+  name: string;
+}
+
 export interface GroupTicker {
   ticker: string;
   name: string;
@@ -167,6 +176,42 @@ export interface OHLCVPoint {
   low: number;
   close: number;
   volume: number;
+}
+
+export type OverviewMemberRole = typeof OverviewMemberRole[keyof typeof OverviewMemberRole];
+
+
+export const OverviewMemberRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface OverviewMember {
+  user_id: string;
+  email: string | null;
+  role: OverviewMemberRole;
+}
+
+export interface OverviewTeam {
+  id: string;
+  slug: string;
+  name: string;
+  members: OverviewMember[];
+  tracked: number;
+  added_this_week: number;
+  last_activity: string | null;
+}
+
+export interface OverviewTicker {
+  ticker: string;
+  name: string;
+  teams: string[];
+  snapshot: TickerSnapshot;
+}
+
+export interface Overview {
+  teams: OverviewTeam[];
+  tickers: OverviewTicker[];
 }
 
 export interface PeadFeatures {

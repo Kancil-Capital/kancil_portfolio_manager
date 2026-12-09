@@ -84,6 +84,19 @@ def test_admin_reads_beta_too():
     assert {t["ticker"] for t in r.json()} == {"NVDA", "AAPL"}
 
 
+# ── Listing the teams ──────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name, code", [
+    ("admin", 200), ("pm", 403), ("analyst", 403), ("analyst2", 403), ("viewer", 403),
+])
+def test_listing_every_team_needs_groups_read_all(name, code):
+    r = _call("GET", "/api/groups", name)
+    assert r.status_code == code
+    if code == 200:
+        assert {(g["slug"], g["id"]) for g in r.json()} >= {("alpha", ALPHA_ID), ("beta", BETA_ID)}
+        assert set(r.json()[0]) == {"id", "slug", "name"}      # no members, no market data
+
+
 # ── Reads ──────────────────────────────────────────────────────────────────────
 
 def test_list_returns_the_group_rows_with_shared_ticker_data():

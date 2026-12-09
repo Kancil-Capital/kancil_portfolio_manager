@@ -1,5 +1,6 @@
 """
 routers/groups.py
+GET    /api/groups                               — every team's id and name (groups.read_all)
 GET    /api/groups/{group_id}/tickers            — the group's watchlist
 GET    /api/groups/{group_id}/dashboard          — the watchlist with market data and news
 POST   /api/groups/{group_id}/tickers            — add a ticker (tracks it first if new)
@@ -28,12 +29,13 @@ import db.supabase as db
 import services.market_service as market_service
 import services.sentiment_service as sentiment_service
 from core.auth import get_bearer_token
-from core.authz import Principal, require_group_permission
+from core.authz import Principal, require_group_permission, require_permission
 from db.models import (
     AddGroupTickerRequest,
     ArticleWithTickers,
     GroupDashboard,
     GroupDashboardTicker,
+    GroupRef,
     GroupTicker,
     TickerSnapshot,
 )
@@ -65,6 +67,13 @@ def _symbol(raw: str) -> str:
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"Not a valid ticker symbol: {raw!r}"
         )
     return symbol
+
+
+@router.get("", response_model=list[GroupRef], operation_id="listGroups")
+def list_groups(_: Principal = Depends(require_permission("groups.read_all"))) -> list[GroupRef]:
+    """Every team, without its members or market data, so a page can turn a team's
+    short name into its id (read-only View-as) without loading the fund overview."""
+    return [GroupRef(id=g["id"], slug=g["slug"], name=g["name"]) for g in db.list_groups()]
 
 
 @router.get(

@@ -251,6 +251,13 @@ class GroupTicker(BaseModel):
     sentiment_ready: bool
 
 
+class GroupRef(BaseModel):
+    """A team's id, short name and name: enough to open its page."""
+    id: UUID
+    slug: str
+    name: str
+
+
 class AddGroupTickerRequest(BaseModel):
     ticker: str
 
@@ -271,3 +278,33 @@ class GroupDashboardTicker(GroupTicker):
 class GroupDashboard(BaseModel):
     tickers: list[GroupDashboardTicker]
     news: list[ArticleWithTickers]    # latest headlines across the group's tickers
+
+
+# ── Fund overview ──────────────────────────────────────────────────────────────
+
+class OverviewMember(BaseModel):
+    user_id: UUID
+    email: str | None
+    role: Literal["pm", "analyst"]
+
+
+class OverviewTeam(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    members: list[OverviewMember]   # Lead Analysts first
+    tracked: int
+    added_this_week: int
+    last_activity: str | None       # when a ticker was last added to the list
+
+
+class OverviewTicker(BaseModel):
+    ticker: str
+    name: str
+    teams: list[str]                # team slugs, by name
+    snapshot: TickerSnapshot
+
+
+class Overview(BaseModel):
+    teams: list[OverviewTeam]
+    tickers: list[OverviewTicker]   # most-shared first
