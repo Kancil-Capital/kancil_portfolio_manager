@@ -12,7 +12,6 @@ create temp table ids (name text primary key, id uuid) on commit drop;
 insert into ids values
   ('admin',    '11111111-1111-1111-1111-111111111111'),
   ('analyst',  '22222222-2222-2222-2222-222222222222'),
-  ('cio',      '33333333-3333-3333-3333-333333333333'),
   ('pm',       '44444444-4444-4444-4444-444444444444'),
   ('analyst2', '55555555-5555-5555-5555-555555555555'),
   ('viewer',   '66666666-6666-6666-6666-666666666666'),
@@ -42,7 +41,6 @@ select is(
   '[["admin@kancil.test", "admin", null, null, "false"],
     ["analyst@kancil.test", "member", "alpha", "analyst", "false"],
     ["analyst2@kancil.test", "member", "beta", "analyst", "false"],
-    ["cio@kancil.test", "cio", null, null, "false"],
     ["pm@kancil.test", "member", "alpha", "pm", "false"],
     ["viewer@kancil.test", "readonly", null, null, "false"]]'::jsonb,
   'lists every user by email with role, teams and status'
@@ -75,10 +73,10 @@ select throws_ok($$ select public.authz_record(pg_temp.id('admin'), 'users.drop_
 
 -- ── Groups ─────────────────────────────────────────────────────────────────────
 
-select lives_ok($$ select public.authz_rename_group(pg_temp.id('cio'), pg_temp.id('beta'), '  Beta Fund ') $$,
-  'cio renames a group (trimmed)');
+select lives_ok($$ select public.authz_rename_group(pg_temp.id('admin'), pg_temp.id('beta'), '  Beta Fund ') $$,
+  'admin renames a group (trimmed)');
 select is((select name from authz.groups where id = pg_temp.id('beta')), 'Beta Fund', '...and it is renamed');
-select ok(exists (select 1 from authz.audit_log where action = 'groups.update' and actor = pg_temp.id('cio')),
+select ok(exists (select 1 from authz.audit_log where action = 'groups.update' and actor = pg_temp.id('admin')),
   '...and the rename is audited');
 select throws_ok($$ select public.authz_rename_group(pg_temp.id('pm'), pg_temp.id('alpha'), 'Mine') $$,
   '42501', null, 'a PM cannot rename groups');

@@ -1,5 +1,5 @@
 /** Pure helpers for the admin console (/admin). UX only: the database refuses
- * anything these would hide (self-edits, admin/cio changes, non-empty deletes). */
+ * anything these would hide (self-edits, admin changes, non-empty deletes). */
 
 import { ApiError } from "@/lib/apiError";
 import type {
@@ -10,16 +10,15 @@ import type {
 
 export const ROLE_LABEL: Record<AdminUser["role"], string> = {
   admin: "Admin",
-  cio: "CIO",
   member: "Analyst",
   readonly: "Viewer",
 };
 
 export const GROUP_ROLE_LABEL = { pm: "Lead Analyst", analyst: "Analyst" } as const;
 
-/** admin and cio are only ever changed from a direct database session. */
+/** admin is only ever changed from a direct database session. */
 export function isProtected(user: Pick<AdminUser, "role">): boolean {
-  return user.role === "admin" || user.role === "cio";
+  return user.role === "admin";
 }
 
 /** Can this console user change `user`'s role or disable them? */

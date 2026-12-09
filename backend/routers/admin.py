@@ -19,7 +19,7 @@ Audit (audit.read)
 
 Every change goes through a public.authz_* function, which re-checks the
 actor's permission, enforces the anti-escalation rules (nobody edits their own
-role or memberships; admin/cio only from a direct DB session) and writes the
+role or memberships; admin only from a direct DB session) and writes the
 audit log. After a change the target's cached principal is dropped, so it
 applies on their next request. Members can be added or removed at any time
 (no cycle-date window yet).
@@ -53,7 +53,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 # Postgres error codes raised by the authz_* functions → HTTP
 _STATUS = {
-    "42501": status.HTTP_403_FORBIDDEN,      # not allowed (incl. self-edits, admin/cio)
+    "42501": status.HTTP_403_FORBIDDEN,      # not allowed (incl. self-edits, admin)
     "P0002": status.HTTP_404_NOT_FOUND,      # group not found
     "23505": status.HTTP_409_CONFLICT,       # slug taken
     "55000": status.HTTP_409_CONFLICT,       # group not empty
@@ -136,10 +136,10 @@ def set_user_role(
 def _set_disabled(user_id: UUID, actor: Principal, disabled: bool) -> None:
     if user_id == actor.user_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot disable or enable yourself")
-    if _target_role(user_id) in ("admin", "cio"):
+    if _target_role(user_id) == "admin":
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "admin and cio accounts can only be changed from a direct database session",
+            "admin accounts can only be changed from a direct database session",
         )
     db.set_banned(str(user_id), disabled)
     db.record_account_action(str(actor.user_id), "users.disable" if disabled else "users.enable",
