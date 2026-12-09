@@ -7,6 +7,7 @@ import logging
 from datetime import datetime
 
 from postgrest import SyncPostgrestClient
+from supabase_auth.errors import AuthApiError
 
 from core.config import settings
 from supabase import Client, create_client
@@ -434,6 +435,19 @@ def record_account_action(actor: str, action: str, target: str, detail: dict | N
 def invite_user(email: str) -> str:
     """Send a Supabase Auth invite; returns the new user's id."""
     return str(get_client().auth.admin.invite_user_by_email(email).user.id)
+
+
+def delete_auth_user(user_id: str) -> None:
+    get_client().auth.admin.delete_user(user_id)
+
+
+def user_exists(user_id: str) -> bool:
+    try:
+        return get_client().auth.admin.get_user_by_id(user_id).user is not None
+    except AuthApiError as e:
+        if e.status == 404 or e.code == "user_not_found":
+            return False
+        raise
 
 
 def set_banned(user_id: str, banned: bool) -> None:

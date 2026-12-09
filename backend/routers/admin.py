@@ -64,6 +64,10 @@ _STATUS = {
 }
 
 
+# GoTrue error codes for "there is already an account with this address"
+_EMAIL_TAKEN = {"email_exists", "user_already_exists"}
+
+
 @contextmanager
 def _authz_errors():
     """Turn a refusal from the database into the matching HTTP error."""
@@ -99,26 +103,46 @@ def invite_user(
     actor: Principal = Depends(require_permission("users.invite")),
 ) -> InvitedUser:
     email = body.email  # trimmed and lower-cased by the model
+    # Everything that can be refused is checked before the invite email goes out,
+    # because an invite can't be taken back
     if body.group_id and not actor.has("groups.manage"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing permission: groups.manage")
+    if body.role != "readonly" and not actor.has("users.manage"):
+        # Only readonly is the database default; any other role is set afterwards
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing permission: users.manage")
+    if body.group_id and not any(str(g["id"]) == str(body.group_id) for g in db.list_groups()):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Group not found")
     try:
         user_id = db.invite_user(email)
     except AuthApiError as e:
-        if e.status == 422 or "already" in str(e).lower():
+        if e.code in _EMAIL_TAKEN:
             raise HTTPException(
                 status.HTTP_409_CONFLICT, f"{email} already has an account"
             ) from None
+        if 400 <= (e.status or 0) < 500:
+            # Another refusal from Supabase Auth (an address it rejects, ...):
+            # report it as it is rather than as a duplicate
+            raise HTTPException(e.status, e.message or "The invite was refused") from None
         raise
     me = str(actor.user_id)
+    # New accounts start readonly (database rule); Analyst is the default here
+    try:
+        with _authz_errors():
+            if body.role != "readonly":
+                db.set_role(me, user_id, body.role)
+            if body.group_id:
+                db.set_membership(me, str(body.group_id), user_id, "analyst")
+    except Exception:
+        # A half-set-up account would block a retry ("already has an account"),
+        # so take it back; the invite email can't be
+        try:
+            db.delete_auth_user(user_id)
+        except Exception:
+            log.exception("Could not remove %s after a failed invite", user_id)
+        raise
     db.record_account_action(me, "users.invite", user_id,
                              {"email": email, "role": body.role,
                               "group_id": str(body.group_id) if body.group_id else None})
-    # New accounts start readonly (database rule); Analyst is the default here
-    with _authz_errors():
-        if body.role != "readonly":
-            db.set_role(me, user_id, body.role)
-        if body.group_id:
-            db.set_membership(me, str(body.group_id), user_id, "analyst")
     return InvitedUser(user_id=user_id)
 
 
@@ -136,6 +160,8 @@ def set_user_role(
 def _set_disabled(user_id: UUID, actor: Principal, disabled: bool) -> None:
     if user_id == actor.user_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot disable or enable yourself")
+    if not db.user_exists(str(user_id)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     if _target_role(user_id) == "admin":
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
@@ -191,8 +217,15 @@ def rename_group(
     group_id: UUID, body: RenameGroupRequest,
     actor: Principal = Depends(require_permission("groups.manage")),
 ) -> Response:
+    members = [
+        m["user_id"] for g in db.list_groups() if str(g["id"]) == str(group_id)
+        for m in g.get("members") or []
+    ]
     with _authz_errors():
         db.rename_group(str(actor.user_id), str(group_id), body.name)
+    # The team's name is part of each member's cached principal (nav, /api/me)
+    for user_id in members:
+        invalidate_principal(user_id)
     return Response(status_code=204)
 
 

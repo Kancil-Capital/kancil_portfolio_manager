@@ -169,6 +169,69 @@ def test_invite_into_a_team_needs_groups_manage(monkeypatch):
     assert _user("a@kancil.test") is None
 
 
+def _inviter_with(monkeypatch, *permissions):
+    inviter = {**db.get_principal(UID["admin"]), "permissions": ["research.read", *permissions]}
+    monkeypatch.setattr(db, "get_principal", lambda _uid: inviter)
+
+
+def test_inviting_as_analyst_needs_users_manage_before_the_email_goes_out(monkeypatch):
+    # The default role is Analyst, which is set after the invite; refuse up front
+    # rather than send an email and then fail
+    _inviter_with(monkeypatch, "users.invite")
+    r = _call("POST", "/users", "admin", json={"email": "a@kancil.test"})
+    assert (r.status_code, r.json()) == (403, {"detail": "Missing permission: users.manage"})
+    assert _user("a@kancil.test") is None
+
+
+def test_users_invite_alone_can_invite_a_viewer(monkeypatch):
+    _inviter_with(monkeypatch, "users.invite")
+    r = _call("POST", "/users", "admin", json={"email": "a@kancil.test", "role": "readonly"})
+    assert r.status_code == 201
+    assert _user("a@kancil.test")["role"] == "readonly"
+
+
+def test_inviting_into_a_team_that_does_not_exist_is_404_and_sends_nothing():
+    r = _call("POST", "/users", "admin", json={
+        "email": "a@kancil.test", "group_id": "c3c3c3c3-0000-0000-0000-000000000003"})
+    assert (r.status_code, r.json()) == (404, {"detail": "Group not found"})
+    assert _user("a@kancil.test") is None
+
+
+def test_an_invite_that_fails_partway_leaves_no_account_and_can_be_retried(monkeypatch):
+    def refuse(*_args):
+        raise APIError({"code": "P0002", "message": "Group not found"})
+
+    monkeypatch.setattr(db, "set_membership", refuse)
+    r = _call("POST", "/users", "admin", json={"email": "a@kancil.test", "group_id": ALPHA_ID})
+    assert r.status_code == 404
+    assert _user("a@kancil.test") is None                     # taken back
+    assert not [e for e in db.list_audit(limit=20) if e["action"] == "users.invite"
+                and e["target_email"] == "a@kancil.test"]
+
+    monkeypatch.undo()
+    r = _call("POST", "/users", "admin", json={"email": "a@kancil.test", "group_id": ALPHA_ID})
+    assert r.status_code == 201                               # not "already has an account"
+
+
+@pytest.mark.parametrize("code, status_code", [
+    ("email_exists", 409), ("user_already_exists", 409),
+    ("signup_disabled", 422), ("email_address_invalid", 400),
+])
+def test_only_a_duplicate_is_reported_as_one(monkeypatch, code, status_code):
+    from supabase_auth.errors import AuthApiError
+
+    def refuse(_email):
+        raise AuthApiError("Auth said no", 422 if status_code != 400 else 400, code)
+
+    monkeypatch.setattr(db, "invite_user", refuse)
+    r = _call("POST", "/users", "admin", json={"email": "a@kancil.test"})
+    assert r.status_code == status_code
+    if status_code == 409:
+        assert r.json() == {"detail": "a@kancil.test already has an account"}
+    else:
+        assert r.json() == {"detail": "Auth said no"}
+
+
 def test_set_role_takes_effect_immediately():
     assert _me("viewer").json()["role"] == "readonly"           # now cached
     r = _call("PATCH", f"/users/{UID['viewer']}/role", "admin", json={"role": "member"})
@@ -201,6 +264,12 @@ def test_disable_shuts_out_an_existing_session_and_enable_restores_it():
 
     assert _call("POST", f"/users/{UID['viewer']}/enable", "admin").status_code == 204
     assert _me("viewer", token).status_code == 200
+
+
+@pytest.mark.parametrize("action", ["disable", "enable"])
+def test_disabling_an_unknown_user_is_404(action):
+    r = _call("POST", f"/users/00000000-0000-0000-0000-00000000dead/{action}", "admin")
+    assert (r.status_code, r.json()) == (404, {"detail": "User not found"})
 
 
 def test_cannot_disable_yourself():
@@ -242,6 +311,13 @@ def test_create_rename_and_delete_a_team():
 @pytest.mark.parametrize("body", [{"slug": "Bad Slug", "name": "x"}, {"slug": "ok", "name": ""}])
 def test_create_group_validates(body):
     assert _call("POST", "/groups", "admin", json=body).status_code == 422
+
+
+def test_renaming_a_team_shows_up_in_its_members_navigation_at_once():
+    assert [g["name"] for g in _me("pm").json()["groups"]] == ["Alpha"]       # now cached
+    r = _call("PATCH", f"/groups/{ALPHA_ID}", "admin", json={"name": "Alpha Fund"})
+    assert r.status_code == 204
+    assert [g["name"] for g in _me("pm").json()["groups"]] == ["Alpha Fund"]
 
 
 @pytest.mark.parametrize("method, path, body, status, detail", [

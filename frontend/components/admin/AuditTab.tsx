@@ -3,8 +3,7 @@
 import { useState } from "react";
 
 import { listAuditLog, useListAuditLog } from "@/lib/generated/admin/admin";
-import type { AuditEntry } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
-import { adminErrorMessage, auditActor, describeAudit } from "@/lib/admin";
+import { adminErrorMessage, auditActor, describeAudit, olderFor, type OlderAudit } from "@/lib/admin";
 import { formatRelativeTime } from "@/lib/formatters";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { line, mono, muted, Notice, panel, secondary } from "@/components/admin/ui";
@@ -14,14 +13,15 @@ const PAGE = 50;
 /** The access-control audit log: newest first, append-only. */
 export function AuditTab() {
   const first = useListAuditLog({ limit: PAGE }, { swr: { revalidateOnFocus: false } });
-  const [older, setOlder] = useState<AuditEntry[]>([]);
-  const [done, setDone] = useState(false);
+  const [loaded, setLoaded] = useState<OlderAudit>({ boundary: null, entries: [], done: false });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const firstPage = first.data?.status === 200 ? first.data.data : [];
-  const entries = [...firstPage, ...older];
-  const exhausted = done || (!first.isLoading && firstPage.length < PAGE);
+  // Older pages only count while they still join up with the first page
+  const older = olderFor(loaded, firstPage);
+  const entries = [...firstPage, ...older.entries];
+  const exhausted = older.done || (!first.isLoading && firstPage.length < PAGE);
 
   async function loadOlder() {
     const last = entries[entries.length - 1];
@@ -31,8 +31,7 @@ export function AuditTab() {
     try {
       const r = await listAuditLog({ limit: PAGE, before: last.id });
       const page = r.status === 200 ? r.data : [];
-      setOlder((o) => [...o, ...page]);
-      if (page.length < PAGE) setDone(true);
+      setLoaded({ ...older, entries: [...older.entries, ...page], done: page.length < PAGE });
     } catch (e) {
       setError(adminErrorMessage(e));
     } finally {

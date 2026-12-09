@@ -7,6 +7,7 @@ import {
   canEditAccount,
   describeAudit,
   isProtected,
+  olderFor,
   slugify,
 } from "@/lib/admin";
 import { ApiError } from "@/lib/apiError";
@@ -41,6 +42,27 @@ describe("who can be edited", () => {
 
   test("addable users: not in the team, not disabled, not me", () => {
     expect(addableUsers(USERS, ALPHA, "viewer").map((u) => u.user_id)).toEqual(["admin"]);
+  });
+});
+
+describe("olderFor", () => {
+  const e = (id: number) => entry("x", { id });
+  const page = [e(30), e(29), e(28)];
+
+  test("older entries stay while the first page still ends where they continue from", () => {
+    const loaded = { boundary: 28, entries: [e(27), e(26)], done: true };
+    expect(olderFor(loaded, page)).toBe(loaded);
+  });
+
+  test("a refetched first page with a different end drops them, so nothing is skipped", () => {
+    const loaded = { boundary: 28, entries: [e(27), e(26)], done: true };
+    // two new entries arrived, so the page now ends at 30 and 27..26 aren't adjacent to it
+    expect(olderFor(loaded, [e(32), e(31), e(30)])).toEqual({ boundary: 30, entries: [], done: false });
+  });
+
+  test("an empty first page starts from nothing", () => {
+    expect(olderFor({ boundary: 5, entries: [e(4)], done: false }, [])).toEqual(
+      { boundary: null, entries: [], done: false });
   });
 });
 

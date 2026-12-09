@@ -19,6 +19,38 @@ as $$
 $$;
 revoke all on function authz.is_disabled(uuid) from public, anon, authenticated, service_role;
 
+-- The permission helpers behind RLS and the authz_* functions treat a disabled
+-- user as having nothing, so an access token issued before the ban stops working
+-- for direct Data API reads too, not just for routes that load a principal.
+create or replace function authz.user_has_permission(p_user uuid, p_permission text)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_user is not null and not authz.is_disabled(p_user) and exists (
+    select 1 from authz.role_permissions rp
+     where rp.role = authz.user_role(p_user) and rp.permission = p_permission
+  )
+$$;
+
+create or replace function authz.user_has_group_permission(p_user uuid, p_group uuid, p_permission text)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_user is not null and not authz.is_disabled(p_user) and (
+    exists (
+      select 1
+        from authz.group_members gm
+        join authz.group_role_permissions grp on grp.role = gm.role
+       where gm.user_id = p_user and gm.group_id = p_group and grp.permission = p_permission
+    )
+    or (p_permission = 'group.read'
+        and exists (select 1 from authz.groups g where g.id = p_group)
+        and authz.user_has_permission(p_user, 'groups.read_all'))
+  )
+$$;
+
 create or replace function public.get_principal(p_user uuid)
 returns jsonb
 language sql stable security definer
@@ -129,7 +161,11 @@ begin
   if not authz.user_has_permission(p_actor, 'groups.manage') then
     raise exception 'Deleting groups needs the groups.manage permission' using errcode = '42501';
   end if;
-  if not exists (select 1 from authz.groups g where g.id = p_group) then
+  -- Lock the group first: adding a member or a ticker takes a share lock on this
+  -- row, so one added just before waits here and is seen by the check below, and
+  -- one added after waits for the delete (and then fails)
+  perform 1 from authz.groups g where g.id = p_group for update;
+  if not found then
     raise exception 'Group not found' using errcode = 'P0002';
   end if;
   if exists (select 1 from authz.group_members gm where gm.group_id = p_group)

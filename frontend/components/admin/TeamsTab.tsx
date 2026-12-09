@@ -29,15 +29,19 @@ export function TeamsTab({ myId, canListUsers }: { myId: string; canListUsers: b
   const teams = groups.data?.status === 200 ? groups.data.data : [];
   const people = users.data?.status === 200 ? users.data.data : [];
 
-  async function run(action: () => Promise<unknown>, ok: string) {
+  /** Runs a change and reports whether it worked, so a form only clears its
+   * input (or closes) on success and keeps what the admin typed otherwise. */
+  async function run(action: () => Promise<unknown>, ok: string): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       await action();
       setNotice({ message: ok, kind: "ok" });
       await Promise.all([groups.mutate(), canListUsers ? users.mutate() : null]);
+      return true;
     } catch (e) {
       setNotice({ message: adminErrorMessage(e), kind: "error" });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -68,7 +72,7 @@ export function TeamsTab({ myId, canListUsers }: { myId: string; canListUsers: b
   );
 }
 
-function CreateTeamForm({ busy, onCreate }: { busy: boolean; onCreate: (name: string, slug: string) => Promise<void> }) {
+function CreateTeamForm({ busy, onCreate }: { busy: boolean; onCreate: (name: string, slug: string) => Promise<boolean> }) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -81,7 +85,7 @@ function CreateTeamForm({ busy, onCreate }: { busy: boolean; onCreate: (name: st
       style={panel}
       onSubmit={async (e) => {
         e.preventDefault();
-        await onCreate(name.trim(), shown);
+        if (!(await onCreate(name.trim(), shown))) return;   // keep what was typed
         setName("");
         setSlug("");
         setSlugEdited(false);
@@ -114,7 +118,7 @@ function TeamCard({
   team: AdminGroup;
   candidates: AdminUser[];
   busy: boolean;
-  run: (action: () => Promise<unknown>, ok: string) => Promise<void>;
+  run: (action: () => Promise<unknown>, ok: string) => Promise<boolean>;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState(team.name);
@@ -130,8 +134,9 @@ function TeamCard({
             className="flex flex-wrap items-center gap-2"
             onSubmit={async (e) => {
               e.preventDefault();
-              await run(() => renameGroup(team.id, { name: newName.trim() }), `Renamed to ${newName.trim()}.`);
-              setRenaming(false);
+              if (await run(() => renameGroup(team.id, { name: newName.trim() }), `Renamed to ${newName.trim()}.`)) {
+                setRenaming(false);
+              }
             }}
           >
             <label className="sr-only" htmlFor={`rename-${team.id}`}>New name for {team.name}</label>
@@ -209,9 +214,10 @@ function TeamCard({
         onSubmit={async (e) => {
           e.preventDefault();
           const person = candidates.find((c) => c.user_id === addId);
-          await run(() => setGroupMember(team.id, addId, { role: addRole }),
-            `${person?.email ?? "Member"} added to ${team.name}.`);
-          setAddId("");
+          if (await run(() => setGroupMember(team.id, addId, { role: addRole }),
+            `${person?.email ?? "Member"} added to ${team.name}.`)) {
+            setAddId("");
+          }
         }}
       >
         <label className="flex min-w-[220px] flex-1 flex-col gap-1 text-xs" style={muted}>

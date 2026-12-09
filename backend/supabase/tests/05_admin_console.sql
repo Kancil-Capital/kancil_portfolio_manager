@@ -54,6 +54,26 @@ select is(public.get_principal(pg_temp.id('pm')) - 'user_id',
   'a disabled user gets no permissions and no groups');
 select ok((select (u ->> 'disabled')::boolean from jsonb_array_elements(public.authz_list_users()) u
             where u ->> 'email' = 'pm@kancil.test'), '...and shows as disabled');
+
+-- ...and the permission helpers behind RLS agree, so an access token issued before
+-- the ban gets nothing from the Data API either
+create function pg_temp.login(p text) returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', (select id from ids where name = p), 'role', 'authenticated')::text,
+                    true)
+$$;
+grant execute on function pg_temp.login(text), pg_temp.id(text) to authenticated;
+grant select on ids to authenticated;
+set local role authenticated;
+select pg_temp.login('pm');
+select ok(not authz.has_permission('research.read'), 'a disabled user has no permission (RLS helper)');
+select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.read'),
+  '...and cannot read their team');
+select pg_temp.login('analyst');
+select ok(authz.has_permission('research.read')
+          and authz.has_group_permission(pg_temp.id('alpha'), 'group.read'),
+  'an account that is not disabled is unaffected');
+reset role;
 update auth.users set banned_until = now() - interval '1 minute' where id = pg_temp.id('pm');
 select is(public.get_principal(pg_temp.id('pm')) ->> 'disabled', 'false', 'an expired ban no longer counts');
 select ok(jsonb_array_length(public.get_principal(pg_temp.id('pm')) -> 'groups') = 1, '...and the groups are back');
