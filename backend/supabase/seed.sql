@@ -184,8 +184,7 @@ VALUES
 
 -- ── Test users (local only) ──────────────────────────────────────────────────
 -- Log in at http://localhost:3000/login; password for every account: kancil-local-dev
---   admin@kancil.test     admin (CTO): accounts, groups, audit
---   cio@kancil.test       cio: admin powers plus read access to every group
+--   admin@kancil.test     admin (CTO, CIO): accounts, groups, audit, read access to every group
 --   pm@kancil.test        member, PM of Alpha
 --   analyst@kancil.test   member, analyst in Alpha (added NVDA)
 --   analyst2@kancil.test  member, analyst in Beta
@@ -207,11 +206,6 @@ VALUES
    'authenticated', 'authenticated', 'analyst@kancil.test',
    extensions.crypt('kancil-local-dev', extensions.gen_salt('bf')), NOW(),
    '{"provider": "email", "providers": ["email"]}', '{"full_name": "Test Analyst"}',
-   NOW(), NOW(), '', '', '', ''),
-  ('00000000-0000-0000-0000-000000000000', '33333333-3333-3333-3333-333333333333',
-   'authenticated', 'authenticated', 'cio@kancil.test',
-   extensions.crypt('kancil-local-dev', extensions.gen_salt('bf')), NOW(),
-   '{"provider": "email", "providers": ["email"]}', '{"full_name": "Test CIO"}',
    NOW(), NOW(), '', '', '', ''),
   ('00000000-0000-0000-0000-000000000000', '44444444-4444-4444-4444-444444444444',
    'authenticated', 'authenticated', 'pm@kancil.test',
@@ -238,9 +232,8 @@ WHERE u.email LIKE '%@kancil.test';
 
 -- ── Access control ────────────────────────────────────────────────────────────
 -- New accounts start as readonly (authz trigger); set the seeded roles here.
--- seed.sql runs as postgres, a direct session, so admin and cio can be granted.
+-- seed.sql runs as postgres, a direct session, so admin can be granted.
 UPDATE authz.user_roles SET role = 'admin'  WHERE user_id = '11111111-1111-1111-1111-111111111111';
-UPDATE authz.user_roles SET role = 'cio'    WHERE user_id = '33333333-3333-3333-3333-333333333333';
 UPDATE authz.user_roles SET role = 'member' WHERE user_id IN (
   '22222222-2222-2222-2222-222222222222',
   '44444444-4444-4444-4444-444444444444',

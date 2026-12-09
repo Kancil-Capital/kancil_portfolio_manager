@@ -13,7 +13,6 @@ create temp table ids (name text primary key, id uuid) on commit drop;
 insert into ids values
   ('admin',    '11111111-1111-1111-1111-111111111111'),
   ('analyst',  '22222222-2222-2222-2222-222222222222'),
-  ('cio',      '33333333-3333-3333-3333-333333333333'),
   ('pm',       '44444444-4444-4444-4444-444444444444'),
   ('analyst2', '55555555-5555-5555-5555-555555555555'),
   ('viewer',   '66666666-6666-6666-6666-666666666666'),
@@ -83,12 +82,9 @@ select ok(not authz.has_permission('groups.read_all'), 'member: no groups.read_a
 select pg_temp.login('admin');
 select ok(authz.has_permission('users.manage') and authz.has_permission('groups.manage')
           and authz.has_permission('audit.read'), 'admin: users.manage, groups.manage, audit.read');
-select ok(not authz.has_permission('groups.read_all'), 'admin: no groups.read_all');
-select ok(not authz.has_permission('dashboard.firm'), 'admin: no dashboard.firm');
-
-select pg_temp.login('cio');
 select ok(authz.has_permission('groups.read_all') and authz.has_permission('dashboard.firm')
-          and authz.has_permission('users.manage'), 'cio: groups.read_all, dashboard.firm, users.manage');
+          and authz.has_permission('tickers.manage_any'),
+  'admin: groups.read_all, dashboard.firm, tickers.manage_any');
 
 select set_config('request.jwt.claims', '', true);
 select ok(not authz.has_permission('research.read'), 'no logged-in user: no permissions at all');
@@ -115,16 +111,12 @@ select pg_temp.login('analyst2');
 select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.read'),
   'Beta analyst cannot read Alpha');
 
-select pg_temp.login('cio');
+select pg_temp.login('admin');
 select ok(authz.has_group_permission(pg_temp.id('alpha'), 'group.read')
           and authz.has_group_permission(pg_temp.id('beta'), 'group.read'),
-  'CIO reads every group');
+  'admin reads every group');
 select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.watchlist.edit'),
-  'CIO cannot write to a group they are not in (View-as is read-only)');
-
-select pg_temp.login('admin');
-select ok(not authz.has_group_permission(pg_temp.id('alpha'), 'group.read'),
-  'admin (CTO) cannot read a group they are not in');
+  'admin cannot write to a group they are not in (View-as is read-only)');
 
 reset role;
 
@@ -168,12 +160,8 @@ select results_eq(
 
 select throws_ok($$ select public.authz_set_role(pg_temp.id('admin'), pg_temp.id('admin'), 'member') $$,
   '42501', 'You cannot change your own role', 'admin cannot change their own role');
-select throws_ok($$ select public.authz_set_role(pg_temp.id('admin'), pg_temp.id('analyst'), 'cio') $$,
-  '42501', null, 'admin cannot grant cio through the API');
-select throws_ok($$ select public.authz_set_role(pg_temp.id('cio'), pg_temp.id('analyst'), 'admin') $$,
-  '42501', null, 'cio cannot grant admin through the API');
-select throws_ok($$ select public.authz_set_role(pg_temp.id('admin'), pg_temp.id('cio'), 'readonly') $$,
-  '42501', null, 'admin cannot demote the cio through the API');
+select throws_ok($$ select public.authz_set_role(pg_temp.id('admin'), pg_temp.id('analyst'), 'admin') $$,
+  '42501', null, 'admin cannot grant admin through the API');
 select throws_ok($$ select public.authz_set_role(pg_temp.id('pm'), pg_temp.id('viewer'), 'readonly') $$,
   '42501', null, 'a PM (member) cannot change global roles');
 
@@ -183,8 +171,6 @@ select lives_ok($$ select public.authz_set_membership(pg_temp.id('admin'), pg_te
   'admin can add a user to any group');
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('admin'), pg_temp.id('alpha'), pg_temp.id('admin'), 'analyst') $$,
   '42501', 'You cannot change your own group membership', 'admin cannot add themselves to a group');
-select throws_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('beta'), pg_temp.id('cio'), 'pm') $$,
-  '42501', null, 'cio cannot add themselves to a group');
 
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'analyst') $$,
   '42501', 'Changing group members needs the groups.manage permission',
@@ -200,13 +186,13 @@ select throws_ok($$ select public.authz_set_membership(pg_temp.id('analyst'), pg
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('pm'), '00000000-0000-0000-0000-000000000000', pg_temp.id('viewer'), 'analyst') $$,
   '42501', null, 'without groups.manage an unknown group is refused, not reported as missing');
 
-select lives_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'analyst') $$,
-  'cio adds an analyst to a group');
-select lives_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('alpha'), pg_temp.id('viewer'), null) $$,
-  'cio removes an analyst from a group');
+select lives_ok($$ select public.authz_set_membership(pg_temp.id('admin'), pg_temp.id('alpha'), pg_temp.id('viewer'), 'analyst') $$,
+  'admin adds an analyst to a group');
+select lives_ok($$ select public.authz_set_membership(pg_temp.id('admin'), pg_temp.id('alpha'), pg_temp.id('viewer'), null) $$,
+  'admin removes an analyst from a group');
 
-select lives_ok($$ select public.authz_set_membership(pg_temp.id('cio'), pg_temp.id('beta'), pg_temp.id('pm'), 'pm') $$,
-  'cio can assign a PM to a group');
+select lives_ok($$ select public.authz_set_membership(pg_temp.id('admin'), pg_temp.id('beta'), pg_temp.id('pm'), 'pm') $$,
+  'admin can assign a PM to a group');
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('analyst2'), pg_temp.id('beta'), pg_temp.id('pm'), null) $$,
   '42501', null, 'a Beta analyst cannot remove the Beta PM');
 select throws_ok($$ select public.authz_set_membership(pg_temp.id('admin'), '00000000-0000-0000-0000-000000000000', pg_temp.id('viewer'), 'analyst') $$,
@@ -229,16 +215,23 @@ select throws_ok($$ select public.authz_create_group(pg_temp.id('admin'), 'Bad S
 select ok(not authz.is_direct_session('authenticator'), 'Data API sessions (authenticator) are not direct');
 select ok(not authz.is_direct_session('supabase_auth_admin'), 'Supabase Auth sessions are not direct');
 select ok(authz.is_direct_session('postgres'), 'postgres (migrations, SQL editor) is direct');
+select ok(authz.is_direct_session('supabase_admin'), 'supabase_admin is direct');
 
--- ── Rule 5: the last admin and last cio can't be removed ───────────────────────
+-- Not testable here: the production deploy connects as cli_login_postgres, a member
+-- of postgres under another name. Local postgres has no ADMIN option on itself
+-- (PG17), so a test can't create such a role; it was checked as supabase_admin.
+create role unrelated_test nologin;
+select ok(not authz.is_direct_session('unrelated_test'), 'a role outside postgres is not direct');
+
+-- ── Rule 5: the last admin can't be removed ────────────────────────────────────
 -- This test runs as postgres, a direct session, so only the "last" rule applies
 
-select throws_ok($$ delete from authz.user_roles where user_id = pg_temp.id('cio') $$,
-  '42501', 'Cannot remove the last user with the cio role', 'the last cio cannot be removed');
 select throws_ok($$ update authz.user_roles set role = 'member' where user_id = pg_temp.id('admin') $$,
   '42501', 'Cannot remove the last user with the admin role', 'the last admin cannot be demoted');
 select lives_ok($$ update authz.user_roles set role = 'admin' where user_id = pg_temp.id('analyst') $$,
   'a direct session can grant admin (break-glass)');
+select throws_ok($$ select public.authz_set_role(pg_temp.id('admin'), pg_temp.id('analyst'), 'readonly') $$,
+  '42501', null, 'admin cannot demote another admin through the API');
 select lives_ok($$ update authz.user_roles set role = 'member' where user_id = pg_temp.id('admin') $$,
   '...after which the original admin is no longer the last and can be demoted');
 

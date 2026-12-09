@@ -1,9 +1,8 @@
 -- Access control: roles, groups, memberships, permissions, audit log (issue #4).
 --
 -- Global role, one per user (authz.user_roles):
---   admin     CTO: accounts, groups, audit, firm-wide ticker management
---   cio       CIO: everything admin has, plus read access to every group and
---             the firm-wide dashboard
+--   admin     CTO and CIO: accounts, groups, audit, firm-wide ticker
+--             management, read access to every group and the firm-wide dashboard
 --   member    investment team (PMs, analysts); what they see comes from groups
 --   readonly  default for new accounts: research only
 -- Group role, per membership (authz.group_members):
@@ -17,14 +16,14 @@
 --      Data API, its tables have RLS on and no grants.
 --   2. Changes go through public.authz_* functions, callable by service_role
 --      (the backend) only.
---   3. admin and cio can be granted, changed or removed only from a direct
+--   3. admin can be granted, changed or removed only from a direct
 --      database session (migration, SQL editor, psql), never through the API.
 --   4. No self-service: nobody changes their own role or memberships.
---   5. The last admin and the last cio can't be removed.
+--   5. The last admin can't be removed.
 --   6. Every role, membership and group change is written to the audit log,
 --      which is append-only.
 --   7. New accounts start as readonly.
---   8. Only users with groups.manage (admin, cio) create groups or change
+--   8. Only users with groups.manage (admin) create groups or change
 --      any membership, PMs included.
 
 -- ── Schema ─────────────────────────────────────────────────────────────────────
@@ -36,7 +35,7 @@ revoke all on schema authz from public;
 -- from RLS policies on future content tables
 grant usage on schema authz to authenticated, service_role;
 
-create type authz.app_role as enum ('admin', 'cio', 'member', 'readonly');
+create type authz.app_role as enum ('admin', 'member', 'readonly');
 create type authz.group_role as enum ('pm', 'analyst');
 
 -- ── Tables ─────────────────────────────────────────────────────────────────────
@@ -114,11 +113,13 @@ revoke all on all sequences in schema authz from public, anon, authenticated, se
 -- A direct database session (migration, SQL editor, psql) as opposed to the Data
 -- API (authenticator) or Supabase Auth (supabase_auth_admin). session_user, not
 -- current_user: inside SECURITY DEFINER functions current_user is the owner.
+-- Membership of postgres, not the name: the production deploy connects as the
+-- temporary role cli_login_postgres, which is a member of postgres.
 create function authz.is_direct_session(p_session_user name default session_user)
 returns boolean
 language sql stable
 set search_path = ''
-as $$ select p_session_user in ('postgres', 'supabase_admin') $$;
+as $$ select pg_has_role(p_session_user, 'postgres', 'member') $$;
 
 -- The app user behind the current change, set by the authz_* functions
 create function authz.current_actor()
@@ -149,7 +150,7 @@ as $$
   )
 $$;
 
--- groups.read_all (CIO) implies group.read on every group, and nothing more
+-- groups.read_all implies group.read on every group, and nothing more
 create function authz.user_has_group_permission(p_user uuid, p_group uuid, p_permission text)
 returns boolean
 language sql stable security definer
@@ -193,18 +194,18 @@ set search_path = ''
 as $$
 begin
   if not authz.is_direct_session() then
-    if tg_op in ('INSERT', 'UPDATE') and new.role in ('admin', 'cio') then
+    if tg_op in ('INSERT', 'UPDATE') and new.role = 'admin' then
       raise exception 'The % role can only be granted from a direct database session', new.role
         using errcode = '42501';
     end if;
-    if tg_op in ('UPDATE', 'DELETE') and old.role in ('admin', 'cio') then
+    if tg_op in ('UPDATE', 'DELETE') and old.role = 'admin' then
       raise exception 'A user with the % role can only be changed from a direct database session', old.role
         using errcode = '42501';
     end if;
   end if;
 
   if tg_op = 'DELETE' or (tg_op = 'UPDATE' and new.role is distinct from old.role) then
-    if old.role in ('admin', 'cio') and not exists (
+    if old.role = 'admin' and not exists (
       select 1 from authz.user_roles ur where ur.role = old.role and ur.user_id <> old.user_id
     ) then
       raise exception 'Cannot remove the last user with the % role', old.role
@@ -341,8 +342,8 @@ begin
   if not authz.user_has_permission(p_actor, 'users.manage') then
     raise exception 'Changing roles needs the users.manage permission' using errcode = '42501';
   end if;
-  if p_role in ('admin', 'cio') or authz.user_role(p_target) in ('admin', 'cio') then
-    raise exception 'admin and cio roles can only be changed from a direct database session'
+  if p_role = 'admin' or authz.user_role(p_target) = 'admin' then
+    raise exception 'The admin role can only be changed from a direct database session'
       using errcode = '42501';
   end if;
 
@@ -441,10 +442,6 @@ insert into authz.permissions (key, scope, description) values
 
 insert into authz.role_permissions (role, permission)
 select 'admin'::authz.app_role, unnest(array[
-  'research.read', 'tickers.create', 'tickers.manage_any',
-  'users.invite', 'users.manage', 'groups.manage', 'audit.read'])
-union all
-select 'cio', unnest(array[
   'research.read', 'tickers.create', 'tickers.manage_any',
   'users.invite', 'users.manage', 'groups.manage', 'audit.read',
   'groups.read_all', 'dashboard.firm'])
