@@ -1,7 +1,7 @@
 """
 routers/overview.py
 GET /api/overview — the fund overview: every team's progress and the tickers
-tracked across teams. Needs dashboard.firm (the CIO).
+tracked across teams. Needs dashboard.firm (admins).
 
 Read-only. Group lists are read as the user (RLS lets groups.read_all see every
 group); the team roster comes from the service-only authz_list_groups.

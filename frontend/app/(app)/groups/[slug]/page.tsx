@@ -41,7 +41,7 @@ const muted = { color: "#9ca3af" };
 const tone = (v: number | null) =>
   v === null ? "#9ca3af" : v > 0 ? "#34d399" : v < 0 ? "#f87171" : "#d1d5db";
 
-/** A team's dashboard. PMs and analysts both edit the list; the CIO sees any
+/** A team's dashboard. PMs and analysts both edit the list; admins see any
  * team read-only (View-as). The backend enforces both. */
 export default function GroupPage() {
   const { slug } = useParams<{ slug: string }>();

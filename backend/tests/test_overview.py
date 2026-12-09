@@ -1,5 +1,5 @@
 """
-routers/overview.py: the CIO's fund overview (issue #10), against local Supabase.
+routers/overview.py: the admin's fund overview (issue #10), against local Supabase.
 public.authz_list_groups itself is tested in supabase/tests/04_list_groups.sql.
 
 seed.sql's teams: Alpha (pm@, analyst@) lists NVDA and ASML; Beta (analyst2@)
@@ -58,7 +58,7 @@ def _get(name: str):
 
 
 @pytest.mark.parametrize("name, code", [
-    ("cio", 200), ("admin", 403), ("pm", 403), ("analyst", 403), ("viewer", 403),
+    ("admin", 200), ("pm", 403), ("analyst", 403), ("viewer", 403),
 ])
 def test_only_dashboard_firm_opens_the_overview(prices, name, code):
     r = _get(name)
@@ -73,7 +73,7 @@ def test_without_a_token_is_401():
 
 
 def test_team_progress(prices):
-    teams = {t["slug"]: t for t in _get("cio").json()["teams"]}
+    teams = {t["slug"]: t for t in _get("admin").json()["teams"]}
     assert {"alpha", "beta"} <= teams.keys()
     alpha = teams["alpha"]
     assert sorted((m["email"], m["role"]) for m in alpha["members"]) == [
@@ -85,13 +85,13 @@ def test_team_progress(prices):
 
 def test_a_team_with_an_empty_list(prices):
     db.get_client().table("group_tickers").delete().eq("group_id", BETA_ID).execute()
-    beta = {t["slug"]: t for t in _get("cio").json()["teams"]}["beta"]
+    beta = {t["slug"]: t for t in _get("admin").json()["teams"]}["beta"]
     assert (beta["tracked"], beta["added_this_week"], beta["last_activity"]) == (0, 0, None)
     assert [m["email"] for m in beta["members"]] == ["analyst2@kancil.test"]
 
 
 def test_tickers_across_teams_most_shared_first(prices):
-    tickers = _get("cio").json()["tickers"]
+    tickers = _get("admin").json()["tickers"]
     assert [(t["ticker"], t["teams"]) for t in tickers] == [
         ("NVDA", ["alpha", "beta"]), ("AAPL", ["beta"]), ("ASML", ["alpha"])]
     assert tickers[0]["name"] == "NVIDIA Corporation"
@@ -99,7 +99,7 @@ def test_tickers_across_teams_most_shared_first(prices):
 
 
 def test_one_price_lookup_per_ticker_however_many_teams(prices):
-    _get("cio")
+    _get("admin")
     assert sorted(prices) == ["AAPL", "ASML", "NVDA"]
 
 
@@ -112,5 +112,5 @@ def test_group_lists_are_read_as_the_caller(prices, monkeypatch):
         return real(token)
 
     monkeypatch.setattr(db, "list_all_group_tickers", spy)
-    assert _get("cio").status_code == 200
-    assert tokens == [token_for("cio")]
+    assert _get("admin").status_code == 200
+    assert tokens == [token_for("admin")]
