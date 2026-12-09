@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { supabase } from "@/lib/supabaseClient";
-import { MIN_PASSWORD_LENGTH, parseAuthFragment, passwordProblem } from "@/lib/authLink";
+import { linkErrorMessage, MIN_PASSWORD_LENGTH, parseAuthFragment, passwordProblem } from "@/lib/authLink";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 type State =
@@ -39,6 +39,8 @@ export default function SetPasswordPage() {
         window.history.replaceState(null, "", window.location.pathname);
       }
       if (link.kind === "error") {
+        // Shown text is fixed; what the link said goes to the console for whoever debugs it
+        console.warn("Auth link error", link.code, link.description);
         if (!cancelled) setState({ step: "problem", message: link.message });
         return;
       }
@@ -49,7 +51,7 @@ export default function SetPasswordPage() {
         });
         if (sessionError) {
           if (!cancelled) {
-            setState({ step: "problem", message: "This link didn't work. Ask an admin to send you a new invite." });
+            setState({ step: "problem", message: linkErrorMessage(null) });
           }
           return;
         }
@@ -63,7 +65,13 @@ export default function SetPasswordPage() {
         });
         return;
       }
-      setState({ step: "ready", email: data.user.email ?? null, invited: link.kind === "session" });
+      // "Welcome" only for an invite link; any other link that signs someone in
+      // (a future recovery or magic link) gets the plain "Change your password"
+      setState({
+        step: "ready",
+        email: data.user.email ?? null,
+        invited: link.kind === "session" && link.type === "invite",
+      });
     })();
     return () => {
       cancelled = true;

@@ -11,6 +11,9 @@ Every test changes real accounts and teams; restore_accounts puts them back.
 
 import html
 import re
+import time
+import tomllib
+from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -138,11 +141,23 @@ def test_invite_defaults_to_analyst():
     assert entry["target_email"] == "new@kancil.test"
 
 
+def _mailpit_url() -> str:
+    """Local Supabase's mail catcher, on the port from supabase/config.toml."""
+    config = tomllib.loads((Path(__file__).parents[1] / "supabase" / "config.toml").read_text())
+    port = (config.get("local_smtp") or config.get("inbucket"))["port"]
+    return f"http://{urlparse(settings.supabase_url).hostname}:{port}/api/v1"
+
+
 def _invite_link(email: str) -> str:
     """The link in the invite email local Supabase sent to `email`, read from
-    its mail catcher (Mailpit)."""
-    mailpit = f"http://{urlparse(settings.supabase_url).hostname}:54324/api/v1"
-    found = httpx.get(f"{mailpit}/search", params={"query": f"to:{email}"}).json()["messages"]
+    its mail catcher (Mailpit). Delivery is asynchronous, so poll for a moment."""
+    mailpit = _mailpit_url()
+    found: list = []
+    for _ in range(25):
+        found = httpx.get(f"{mailpit}/search", params={"query": f"to:{email}"}).json()["messages"]
+        if found:
+            break
+        time.sleep(0.2)
     assert found, f"no email was sent to {email}"
     body = httpx.get(f"{mailpit}/message/{found[0]['ID']}").json()["HTML"]
     return html.unescape(re.search(r'href="([^"]+)"', body).group(1))
@@ -153,6 +168,29 @@ def test_invite_links_to_the_set_password_page(monkeypatch):
     email = f"invitee-{uuid4().hex[:8]}@kancil.test"   # Mailpit keeps earlier runs' emails
     assert _call("POST", "/users", "admin", json={"email": email}).status_code == 201
     assert "redirect_to=http://localhost:3000/set-password" in _invite_link(email)
+
+
+def test_invites_are_refused_when_app_url_was_never_set_for_a_remote_supabase(monkeypatch):
+    # The local default would put localhost in every invite email
+    monkeypatch.setattr(settings, "supabase_url", "https://abc.supabase.co")
+    monkeypatch.setattr(settings, "app_url", "http://localhost:3000")
+    r = _call("POST", "/users", "admin", json={"email": "a@kancil.test"})
+    assert r.status_code == 503
+    assert "APP_URL" in r.json()["detail"]
+    assert _user("a@kancil.test") is None
+
+
+@pytest.mark.parametrize("supabase_url, app_url, misconfigured", [
+    ("http://127.0.0.1:54321", "http://localhost:3000", False),       # local dev
+    ("https://abc.supabase.co", "http://localhost:3000", True),       # forgot APP_URL
+    ("https://abc.supabase.co", "http://localhost:3000/", True),
+    ("https://abc.supabase.co", "https://app.kancil.example", False),
+    ("", "http://localhost:3000", False),                             # nothing configured yet
+])
+def test_what_counts_as_a_missing_app_url(monkeypatch, supabase_url, app_url, misconfigured):
+    monkeypatch.setattr(settings, "supabase_url", supabase_url)
+    monkeypatch.setattr(settings, "app_url", app_url)
+    assert settings.invite_links_would_point_at_localhost is misconfigured
 
 
 def test_set_password_url_joins_cleanly(monkeypatch):
@@ -249,7 +287,7 @@ def test_an_invite_that_fails_partway_leaves_no_account_and_can_be_retried(monke
 def test_only_a_duplicate_is_reported_as_one(monkeypatch, code, status_code):
     from supabase_auth.errors import AuthApiError
 
-    def refuse(_email):
+    def refuse(*_args):
         raise AuthApiError("Auth said no", 422 if status_code != 400 else 400, code)
 
     monkeypatch.setattr(db, "invite_user", refuse)
