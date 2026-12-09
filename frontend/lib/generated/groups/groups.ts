@@ -19,6 +19,7 @@ import type {
 import type {
   AddGroupTickerRequest,
   GroupDashboard,
+  GroupRef,
   GroupTicker,
   HTTPValidationError
 } from '../kancilPortfolioManagerAPI.schemas';
@@ -31,6 +32,68 @@ import { fetcher } from '../../fetcher';
 
 
 
+/**
+ * Every team, without its members or market data, so a page can turn a team's
+short name into its id (read-only View-as) without loading the fund overview.
+ * @summary List Groups
+ */
+export type listGroupsResponse200 = {
+  data: GroupRef[]
+  status: 200
+}
+
+export type listGroupsResponseSuccess = (listGroupsResponse200) & {
+  headers: Headers;
+};
+;
+
+export type listGroupsResponse = (listGroupsResponseSuccess)
+
+export const getListGroupsUrl = () => {
+
+
+
+
+  return `/api/groups`
+}
+
+export const listGroups = async ( options?: RequestInit): Promise<listGroupsResponse> => {
+
+  return fetcher<listGroupsResponse>(getListGroupsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+export const getListGroupsKey = () => [`/api/groups`] as const;
+
+export type ListGroupsQueryResult = NonNullable<Awaited<ReturnType<typeof listGroups>>>
+
+/**
+ * @summary List Groups
+ */
+export const useListGroups = <TError = unknown>(
+   options?: { swr?:SWRConfiguration<Awaited<ReturnType<typeof listGroups>>, TError> & { swrKey?: Key, enabled?: boolean }, request?: SecondParameter<typeof fetcher> }
+) => {
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const isEnabled = swrOptions?.enabled !== false
+  const swrKey = swrOptions?.swrKey ?? (() => isEnabled ? getListGroupsKey() : null);
+  const swrFn = () => listGroups(requestOptions)
+
+  const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
 /**
  * @summary List Group Tickers
  */

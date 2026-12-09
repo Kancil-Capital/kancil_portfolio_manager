@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { overviewKpis, roster, teamBySlug, teamNames, tickersFor } from "@/lib/overview";
+import { overviewKpis, roster, teamNames, tickersFor } from "@/lib/overview";
 import type { Overview, OverviewTicker } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 
 const ticker = (symbol: string, teams: string[], daysToEarnings: number | null): OverviewTicker => ({
@@ -29,6 +29,14 @@ const O: Overview = {
 };
 
 describe("overviewKpis", () => {
+  test("a person in two teams counts once", () => {
+    const twice: Overview = {
+      ...O,
+      teams: [O.teams[0], { ...O.teams[1], members: [...O.teams[1].members, O.teams[0].members[1]] }],
+    };
+    expect(overviewKpis(twice).analysts).toBe(2);   // analyst@ is in Alpha and Beta
+  });
+
   test("counts teams, people, tickers and pairs", () => {
     const k = overviewKpis(O);
     expect([k.teams, k.leads, k.analysts]).toEqual([3, 1, 2]);
@@ -56,12 +64,6 @@ describe("teams and tickers", () => {
     expect(tickersFor(O.tickers, null).map((t) => t.ticker)).toEqual(["NVDA", "AAPL", "ASML"]);
     expect(tickersFor(O.tickers, "alpha").map((t) => t.ticker)).toEqual(["NVDA", "ASML"]);
     expect(tickersFor(O.tickers, "gamma")).toEqual([]);
-  });
-
-  test("teamBySlug finds a team or nothing", () => {
-    expect(teamBySlug(O, "beta")?.id).toBe("b");
-    expect(teamBySlug(O, "delta")).toBeUndefined();
-    expect(teamBySlug(undefined, "beta")).toBeUndefined();
   });
 
   test("teamNames shows names, falling back to the slug", () => {

@@ -18,10 +18,12 @@ export type OverviewKpis = {
 
 export function overviewKpis(o: Overview): OverviewKpis {
   const members = o.teams.flatMap((t) => t.members);
+  // People, not memberships: someone in two teams counts once
+  const people = (role: string) => new Set(members.filter((m) => m.role === role).map((m) => m.user_id)).size;
   return {
     teams: o.teams.length,
-    leads: members.filter((m) => m.role === "pm").length,
-    analysts: members.filter((m) => m.role === "analyst").length,
+    leads: people("pm"),
+    analysts: people("analyst"),
     uniqueTickers: o.tickers.length,
     pairs: o.tickers.reduce((n, t) => n + t.teams.length, 0),
     addedThisWeek: o.teams.reduce((n, t) => n + t.added_this_week, 0),
@@ -42,10 +44,6 @@ export function roster(team: OverviewTeam): { leads: string[]; analysts: string[
 /** Tickers tracked by one team (by slug), or all of them. */
 export function tickersFor(tickers: OverviewTicker[], slug: string | null): OverviewTicker[] {
   return slug ? tickers.filter((t) => t.teams.includes(slug)) : tickers;
-}
-
-export function teamBySlug(o: Overview | undefined, slug: string): OverviewTeam | undefined {
-  return o?.teams.find((t) => t.slug === slug);
 }
 
 /** Team names for a ticker's "Tracked by" cell, in the overview's team order. */
