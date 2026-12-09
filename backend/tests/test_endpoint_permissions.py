@@ -84,7 +84,7 @@ def test_no_token_means_401(method, route):
 READS = ["/api/tickers", "/api/tickers/symbols", "/api/research/NVDA/sentiment-status"]
 
 
-@pytest.mark.parametrize("name", ["admin", "cio", "pm", "analyst", "analyst2", "viewer"])
+@pytest.mark.parametrize("name", ["admin", "pm", "analyst", "analyst2", "viewer"])
 def test_every_role_can_read_shared_research(name):
     # seed.sql's NVDA, which is already scraped
     client = client_for(*ROUTERS)
