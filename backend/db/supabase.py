@@ -11,7 +11,7 @@ from supabase import Client, create_client
 
 log = logging.getLogger(__name__)
 
-# ── Client singleton ───────────────────────────────────────────────────────────
+# ── Client singleton ──────────────────────────────────────────
 
 _client: Client | None = None
 
@@ -236,6 +236,22 @@ def get_latest_article_timestamp() -> datetime | None:
 
 
 # ── articles (insert) ──────────────────────────────────────────────────────────
+
+# URLs per request: the in() filter goes in the query string, so keep the URL short
+EXISTING_URLS_CHUNK_SIZE = 100
+
+
+def get_existing_urls(urls: list[str]) -> set[str]:
+    """Return the subset of urls already stored in articles. Queries in chunks of
+    EXISTING_URLS_CHUNK_SIZE. Errors propagate: the caller decides how to fail."""
+    unique = list(dict.fromkeys(urls))
+    existing: set[str] = set()
+    for i in range(0, len(unique), EXISTING_URLS_CHUNK_SIZE):
+        chunk = unique[i:i + EXISTING_URLS_CHUNK_SIZE]
+        rows = get_client().table("articles").select("url").in_("url", chunk).execute().data
+        existing.update(row["url"] for row in rows or [])
+    return existing
+
 
 def upsert_articles(articles: list[dict]) -> list[dict]:
     """Upsert articles, return inserted rows (with IDs)."""

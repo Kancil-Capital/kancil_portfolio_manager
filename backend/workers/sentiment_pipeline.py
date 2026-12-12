@@ -69,8 +69,13 @@ def _run_finbert_consumer(
     Pull Articles from article_queue, buffer them into batches, and run
     batched spaCy + FinBERT inference via get_sentiment_batch().
 
-    Returns the count of articles FinBERT found entities in (including duplicates —
-    the stream events reflect real inference work done).
+    Before scoring a batch, drops articles whose URL was already seen in this run
+    or is already stored: the upsert would discard them anyway. If the stored-URL
+    lookup fails, the whole batch is scored (fail open; the upsert still dedupes).
+
+    Returns the count of scored articles FinBERT found entities in (including any
+    stored concurrently by another job — the stream events reflect real inference
+    work done).
     Emits ScrapeEvents to event_queue if provided; final 'done' after DB writes.
     """
     from workers.scrape_stream import ScrapeEvent
@@ -78,9 +83,39 @@ def _run_finbert_consumer(
     # (article_json, finbert_results) for every article FinBERT found entities in
     processed: list[tuple[dict, list]] = []
     articles_done = 0
+    seen_urls: set[str] = set()
+    counts = {"scraped": 0, "skipped_in_run": 0, "skipped_stored": 0, "scored": 0}
+
+    def _filter_new(buffer: list[Article]) -> list[Article]:
+        """Drop articles seen earlier in this run, then those already in the DB."""
+        counts["scraped"] += len(buffer)
+        fresh: list[Article] = []
+        for a in buffer:
+            if a.url in seen_urls:
+                counts["skipped_in_run"] += 1
+            else:
+                seen_urls.add(a.url)
+                fresh.append(a)
+        if not fresh:
+            return fresh
+
+        try:
+            stored = db.get_existing_urls([a.url for a in fresh])
+        except Exception as e:
+            log.warning(f"Stored-URL lookup failed, scoring the whole batch: {e}")
+            return fresh
+
+        new = [a for a in fresh if a.url not in stored]
+        counts["skipped_stored"] += len(fresh) - len(new)
+        return new
 
     def _process_batch(buffer: list[Article]) -> None:
         nonlocal articles_done, processed
+
+        buffer = _filter_new(buffer)
+        if not buffer:
+            return
+        counts["scored"] += len(buffer)
 
         batch_dicts = [
             {"title": a.title, "body": a.body, "source": a.source, "author": a.author}
@@ -105,25 +140,32 @@ def _run_finbert_consumer(
 
     buffer: list[Article] = []
 
-    while True:
-        try:
-            log.debug("FinBERT consumer waiting for article...")
-            item = article_queue.get(timeout=120)
-        except queue.Empty:
-            log.warning("FinBERT consumer: timed out waiting for articles — stopping")
-            if buffer:
-                _process_batch(buffer)
-            break
+    try:
+        while True:
+            try:
+                log.debug("FinBERT consumer waiting for article...")
+                item = article_queue.get(timeout=120)
+            except queue.Empty:
+                log.warning("FinBERT consumer: timed out waiting for articles — stopping")
+                if buffer:
+                    _process_batch(buffer)
+                break
 
-        if item is None:  # sentinel
-            if buffer:
-                _process_batch(buffer)
-            break
+            if item is None:  # sentinel
+                if buffer:
+                    _process_batch(buffer)
+                break
 
-        buffer.append(item)
-        if len(buffer) >= batch_size:
-            _process_batch(buffer)
-            buffer = []
+            buffer.append(item)
+            if len(buffer) >= batch_size:
+                _process_batch(buffer)
+                buffer = []
+    finally:
+        # Logged even if scoring raises; the exception still propagates
+        log.info(
+            f"Consumer: scraped {counts['scraped']}, skipped-in-run {counts['skipped_in_run']}, "
+            f"skipped-already-stored {counts['skipped_stored']}, scored {counts['scored']}"
+        )
 
     # ── Batch persist ──────────────────────────────────────────────────────────
     # upsert_articles returns only newly inserted rows (duplicates silently ignored).
