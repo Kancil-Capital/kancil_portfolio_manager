@@ -18,6 +18,8 @@ export interface ArticleSummary {
   confidence: number;
 }
 
+export type ArticleWithTickersSentimentByTicker = {[key: string]: number} | null;
+
 export interface ArticleWithTickers {
   id: string;
   title: string;
@@ -28,6 +30,7 @@ export interface ArticleWithTickers {
   confidence: number;
   tickers: string[];
   affected?: string | null;
+  sentiment_by_ticker?: ArticleWithTickersSentimentByTicker;
 }
 
 export interface CalendarEvent {

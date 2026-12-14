@@ -149,6 +149,8 @@ class ArticleWithTickers(BaseModel):
     confidence: float
     tickers: list[str]
     affected: str | None = None
+    # Each ticker's own score, when the article was merged across tickers
+    sentiment_by_ticker: dict[str, float] | None = None
 
 
 # ── Research deep-dive ─────────────────────────────────────────────────────────

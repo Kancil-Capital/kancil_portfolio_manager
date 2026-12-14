@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from postgrest.exceptions import APIError
 
 import db.supabase as db
 import services.market_service as market_service
@@ -162,24 +163,26 @@ def merge_news(rows_by_ticker: dict[str, list[dict]]) -> list[ArticleWithTickers
     """One entry per article, newest first. get_articles_paginated(ticker=...)
     returns each article tagged with only the ticker asked for, and that
     ticker's score, so an article found under several tickers is merged: its
-    tickers are combined and its sentiment is their mean."""
+    tickers are combined, its sentiment is their mean, and each ticker's own
+    score is kept in sentiment_by_ticker for when one ticker is selected."""
     merged: dict[str, dict] = {}
     for ticker, rows in rows_by_ticker.items():
         for row in rows:
-            entry = merged.setdefault(row["id"], {"row": row, "tickers": set(), "scores": []})
+            entry = merged.setdefault(row["id"], {"row": row, "tickers": set(), "scores": {}})
             entry["tickers"].update(row.get("tickers") or [ticker])
             entry["tickers"].add(ticker)
             score = _finite(row["sentiment"])
             if score is not None:
-                entry["scores"].append(score)
+                entry["scores"][ticker] = round(score, 4)
     articles = []
     for entry in merged.values():
         r = entry["row"]
-        scores = entry["scores"]
+        scores = list(entry["scores"].values())
         articles.append(ArticleWithTickers(
             id=r["id"], title=r["title"], url=r["url"], source=r["source"],
             timestamp=str(r["timestamp"]),
             sentiment=round(sum(scores) / len(scores), 4) if scores else 0.0,
+            sentiment_by_ticker=entry["scores"],
             confidence=round(_finite(r["confidence"]) or 0.0, 4),
             tickers=sorted(entry["tickers"]),
             affected=r.get("affected") if len(entry["tickers"]) == 1 else None,
@@ -289,6 +292,11 @@ def _remember_removed(group_id: str, symbol: str, row: dict) -> None:
         _removed[(group_id, symbol)] = (now + UNDO_TTL_SECONDS, row)
 
 
+def _forget_removed(key: tuple[str, str]) -> None:
+    with _removed_lock:
+        _removed.pop(key, None)
+
+
 def clear_removed() -> None:
     with _removed_lock:
         _removed.clear()
@@ -313,11 +321,17 @@ def restore_group_ticker(
         hit = _removed.get(key)
         if hit and hit[0] <= time.monotonic():
             hit = None
-        if hit:
-            del _removed[key]
     if hit is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Nothing to undo for {symbol}")
-    row = db.restore_group_ticker(str(group_id), hit[1])
+    try:
+        row = db.restore_group_ticker(str(group_id), hit[1])
+    except APIError as e:
+        if e.code != "23503":
+            raise  # keep the entry so Undo can be retried
+        # The ticker or the person who added it was deleted since: can't come back
+        _forget_removed(key)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{symbol} can't be restored any more")
+    _forget_removed(key)
     if row is None:
         raise HTTPException(status.HTTP_409_CONFLICT, f"{symbol} is already on this group's list")
     return _to_model(row, db.get_tracked_ticker(symbol))

@@ -8,6 +8,7 @@ Alpha has NVDA (analyst@) and ASML (pm@); Beta has NVDA and AAPL (analyst2@).
 """
 
 import pytest
+from postgrest.exceptions import APIError
 
 import db.supabase as db
 from routers import groups, research
@@ -220,6 +221,31 @@ def test_undo_after_someone_added_it_again_is_409(scrapes):
     assert _restore_call("pm", "NVDA").status_code == 409
 
 
+def _failing_restore(code: str):
+    def fail(*_a, **_k):
+        raise APIError({"message": "boom", "code": code, "details": None, "hint": None})
+    return fail
+
+
+def test_undo_can_be_retried_after_a_failed_restore(monkeypatch):
+    _remove("pm", "NVDA")
+    real = db.restore_group_ticker
+    monkeypatch.setattr(db, "restore_group_ticker", _failing_restore("08006"))
+    with pytest.raises(APIError):
+        _restore_call("pm", "NVDA")
+    monkeypatch.setattr(db, "restore_group_ticker", real)
+    assert _restore_call("pm", "NVDA").status_code == 201
+
+
+def test_undo_of_a_deleted_ticker_is_404(monkeypatch):
+    _remove("pm", "NVDA")
+    monkeypatch.setattr(db, "restore_group_ticker", _failing_restore("23503"))
+    r = _restore_call("pm", "NVDA")
+    assert r.status_code == 404
+    assert r.json() == {"detail": "NVDA can't be restored any more"}
+    assert ("%s" % ALPHA_ID, "NVDA") not in groups._removed
+
+
 def test_undo_is_per_group():
     _remove("pm", "NVDA")                                  # Alpha's
     assert _restore_call("analyst2", "NVDA", BETA_ID).status_code == 404
@@ -341,6 +367,7 @@ def test_merge_news_combines_tickers_and_averages_sentiment():
     assert len(merged) == 1
     assert merged[0].tickers == ["ASML", "NVDA"]
     assert merged[0].sentiment == 0.2
+    assert merged[0].sentiment_by_ticker == {"NVDA": 0.5, "ASML": -0.1}
     assert merged[0].affected is None
 
 

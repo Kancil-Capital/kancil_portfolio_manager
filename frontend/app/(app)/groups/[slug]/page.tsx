@@ -352,7 +352,7 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
                   </a>
                   <span className="text-xs" style={muted}>
                     <span style={mono}>{a.tickers.join(", ")}</span> · {a.source} · {formatRelativeTime(a.timestamp)} ·{" "}
-                    <span style={{ ...mono, color: sentimentColor(a.sentiment) }}>{formatSentiment(a.sentiment)}</span>
+                    <ArticleSentiment score={(selected ? a.sentiment_by_ticker?.[selected] : undefined) ?? a.sentiment} />
                   </span>
                 </div>
               ))
@@ -493,4 +493,9 @@ function TickerRow({
       )}
     </tr>
   );
+}
+
+/** The selected ticker's own score when there is one, else the article's mean. */
+function ArticleSentiment({ score }: { score: number }) {
+  return <span style={{ ...mono, color: sentimentColor(score) }}>{formatSentiment(score)}</span>;
 }
