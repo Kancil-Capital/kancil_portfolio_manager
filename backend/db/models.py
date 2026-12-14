@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # ── Price ──────────────────────────────────────────────────────────────────────
 
@@ -150,6 +150,8 @@ class ArticleWithTickers(BaseModel):
     confidence: float
     tickers: list[str]
     affected: str | None = None
+    # Each ticker's own score, when the article was merged across tickers
+    sentiment_by_ticker: dict[str, float] | None = None
 
 
 # ── Research deep-dive ─────────────────────────────────────────────────────────
@@ -209,6 +211,8 @@ class TrackedTicker(BaseModel):
     status: str
     last_scraped: str | None
     sentiment_ready: bool
+    # Whether the caller may change this ticker's status or delete it
+    can_manage: bool = False
 
 
 class EpsRecord(BaseModel):
@@ -252,8 +256,135 @@ class GroupTicker(BaseModel):
     sentiment_ready: bool
 
 
+class GroupRef(BaseModel):
+    """A team's id, short name and name: enough to open its page."""
+    id: UUID
+    slug: str
+    name: str
+
+
 class AddGroupTickerRequest(BaseModel):
     ticker: str
+
+
+class TickerSnapshot(BaseModel):
+    """Shared market data for one ticker, as the group dashboard shows it."""
+    price: float | None
+    change_pct: float | None          # 1-day change, as a fraction (0.0184 = +1.84%)
+    sentiment_7d: float | None        # mean FinBERT score over the last 7 days
+    next_earnings: str | None         # ISO date
+    days_to_earnings: int | None
+
+
+class GroupDashboardTicker(GroupTicker):
+    snapshot: TickerSnapshot
+
+
+class GroupDashboard(BaseModel):
+    tickers: list[GroupDashboardTicker]
+    news: list[ArticleWithTickers]    # latest headlines across the group's tickers
+
+
+# ── Fund overview ──────────────────────────────────────────────────────────────
+
+class OverviewMember(BaseModel):
+    user_id: UUID
+    email: str | None
+    role: Literal["pm", "analyst"]
+
+
+class OverviewTeam(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    members: list[OverviewMember]   # Lead Analysts first
+    tracked: int
+    added_this_week: int
+    last_activity: str | None       # when a ticker was last added to the list
+
+
+class OverviewTicker(BaseModel):
+    ticker: str
+    name: str
+    teams: list[str]                # team slugs, by name
+    snapshot: TickerSnapshot
+
+
+class Overview(BaseModel):
+    teams: list[OverviewTeam]
+    tickers: list[OverviewTicker]   # most-shared first
+
+
+# ── Admin console ──────────────────────────────────────────────────────────────
+
+class AdminUserGroup(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    role: Literal["pm", "analyst"]
+
+
+class AdminUser(BaseModel):
+    user_id: UUID
+    email: str | None
+    role: Literal["admin", "member", "readonly"]
+    disabled: bool
+    invited: bool                   # hasn't accepted the invite yet
+    created_at: str | None
+    last_sign_in_at: str | None
+    groups: list[AdminUserGroup]
+
+
+class InviteUserRequest(BaseModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+    # Analyst by default (decided 29 Nov): the member role, plus the team if given
+    role: Literal["member", "readonly"] = "member"
+    group_id: UUID | None = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalise_email(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+
+class InvitedUser(BaseModel):
+    user_id: UUID
+
+
+class SetRoleRequest(BaseModel):
+    role: Literal["member", "readonly"]
+
+
+class AdminGroup(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    members: list[OverviewMember]
+
+
+class CreateGroupRequest(BaseModel):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    name: str = Field(min_length=1, max_length=80)
+
+
+class RenameGroupRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class SetMemberRequest(BaseModel):
+    role: Literal["pm", "analyst"]
+
+
+class AuditEntry(BaseModel):
+    id: int
+    at: str
+    action: str
+    actor_email: str | None
+    db_user: str | None
+    target_email: str | None
+    group_name: str | None
+    before: dict | None
+    after: dict | None
 
 
 # ── Keyword search ─────────────────────────────────────────────────────────────

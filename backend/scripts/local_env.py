@@ -5,7 +5,8 @@ Point the app at the local Supabase stack, or back at production.
     uv run python scripts/local_env.py on    # write local Supabase URL + keys into .env.local
     uv run python scripts/local_env.py off   # remove them, so .env (production) applies again
 
-Only the Supabase variables are touched; anything else in backend/.env.local or
+Only the Supabase variables (and APP_URL, so invite links point at the local
+app) are touched; anything else in backend/.env.local or
 frontend/.env.local is kept. Values come from `supabase status -o env`.
 Run via `make db-env` / `make use-prod` from the repo root.
 """
@@ -29,6 +30,13 @@ MAPPING = {
         "NEXT_PUBLIC_SUPABASE_URL": "API_URL",
         "NEXT_PUBLIC_SUPABASE_ANON_KEY": "PUBLISHABLE_KEY",
     },
+}
+
+
+# Fixed local values, not from `supabase status`: invite links must point at the
+# local app, which is on local config.toml's redirect allowlist
+FIXED = {
+    BACKEND / ".env.local": {"APP_URL": "http://localhost:3000"},
 }
 
 
@@ -59,9 +67,11 @@ def main() -> None:
 
     for path, mapping in MAPPING.items():
         lines = path.read_text().splitlines() if path.exists() else []
-        lines = strip_vars(lines, set(mapping))
+        fixed = FIXED.get(path, {})
+        lines = strip_vars(lines, set(mapping) | set(fixed))
         if mode == "on":
             lines += [f"{name}={status[src]}" for name, src in mapping.items()]
+            lines += [f"{name}={value}" for name, value in fixed.items()]
 
         has_vars = any("=" in ln and not ln.lstrip().startswith("#") for ln in lines)
         if has_vars:

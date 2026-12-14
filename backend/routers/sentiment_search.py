@@ -9,13 +9,13 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BeforeValidator, StringConstraints
 
 import services.sentiment_service as sentiment_service
-from core.auth import get_current_user
+from core.authz import require_permission
 from db.models import KeywordSearchResponse
 
 router = APIRouter(
     prefix="/api/sentiment",
     tags=["sentiment"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(require_permission("research.read"))],
 )
 
 # Stripped before the length check, so "   " is a 422 like ""

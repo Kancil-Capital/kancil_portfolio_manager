@@ -46,6 +46,7 @@ const RESEARCH: NavItem[] = [
   { label: "Research", href: "/research" },
   { label: "Calendar", href: "/calendar" },
   { label: "News", href: "/news" },
+  { label: "Sentiment Portal", href: "/sentiment-portal" },
   { label: "Tickers", href: "/tickers" },
 ];
 

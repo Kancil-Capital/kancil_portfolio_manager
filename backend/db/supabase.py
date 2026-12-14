@@ -7,6 +7,7 @@ import logging
 from datetime import datetime
 
 from postgrest import SyncPostgrestClient
+from supabase_auth.errors import AuthApiError
 
 from core.config import settings
 from supabase import Client, create_client
@@ -57,23 +58,36 @@ def get_tracked_ticker(ticker: str) -> dict | None:
 def insert_tracked_ticker(
     ticker: str,
     added_by: str | None = None,
+    added_by_user_id: str | None = None,
     name: str = "",
     sector: str = "",
     region: str = "",
     country: str = "",
-) -> None:
-    get_client().table("tracked_tickers").insert(
-        {
-            "ticker": ticker,
-            "added_by": added_by,
-            "status": "tracking",
-            "sentiment_ready": False,
-            "name": name,
-            "sector": sector,
-            "region": region,
-            "country": country,
-        }
-    ).execute()
+) -> bool:
+    """Start tracking a ticker. Returns False if it was already tracked (insert …
+    on conflict do nothing), so concurrent first visits create one row."""
+    rows = (
+        get_client()
+        .table("tracked_tickers")
+        .upsert(
+            {
+                "ticker": ticker,
+                "added_by": added_by,
+                "added_by_user_id": added_by_user_id,
+                "status": "tracking",
+                "sentiment_ready": False,
+                "name": name,
+                "sector": sector,
+                "region": region,
+                "country": country,
+            },
+            on_conflict="ticker",
+            ignore_duplicates=True,
+        )
+        .execute()
+        .data
+    )
+    return bool(rows)
 
 
 def update_tracked_ticker(ticker: str, **fields) -> None:
@@ -101,6 +115,15 @@ def get_principal(user_id: str) -> dict:
     data = get_client().rpc("get_principal", {"p_user": user_id}).execute().data
     if not isinstance(data, dict):
         raise ValueError("get_principal returned no principal")
+    return data
+
+
+def list_groups() -> list[dict]:
+    """Every group with its members (public.authz_list_groups). Callers check
+    dashboard.firm first; the function is service_role only."""
+    data = get_client().rpc("authz_list_groups", {}).execute().data
+    if not isinstance(data, list):
+        raise ValueError("authz_list_groups returned no list")
     return data
 
 
@@ -397,8 +420,9 @@ def add_group_ticker(group_id: str, ticker: str, user_id: str, email: str | None
     return rows[0] if rows else None
 
 
-def remove_group_ticker(group_id: str, ticker: str) -> bool:
-    """Remove a ticker from one group's list. The tracked ticker and other groups' lists stay."""
+def remove_group_ticker(group_id: str, ticker: str) -> dict | None:
+    """Remove a ticker from one group's list and return the row that was removed,
+    or None if it wasn't there. The tracked ticker and other groups' lists stay."""
     rows = (
         get_client()
         .table("group_tickers")
@@ -408,4 +432,107 @@ def remove_group_ticker(group_id: str, ticker: str) -> bool:
         .execute()
         .data
     )
-    return bool(rows)
+    return rows[0] if rows else None
+
+
+def restore_group_ticker(group_id: str, row: dict) -> dict | None:
+    """Put back a row returned by remove_group_ticker, with its original
+    attribution and date. None if the ticker is on the list again already."""
+    rows = (
+        get_client()
+        .table("group_tickers")
+        .upsert(
+            {"group_id": group_id, "ticker": row["ticker"],
+             "added_by_user_id": row.get("added_by_user_id"), "added_by": row.get("added_by"),
+             "added_at": row["added_at"]},
+            on_conflict="group_id,ticker",
+            ignore_duplicates=True,
+        )
+        .execute()
+        .data
+    )
+    return rows[0] if rows else None
+
+
+def list_all_group_tickers(access_token: str) -> list[dict]:
+    """Every group_tickers row the user may read: RLS returns all groups only
+    for groups.read_all (admins)."""
+    client = user_client(access_token)
+    try:
+        return (
+            client.from_("group_tickers")
+            .select("group_id, " + GROUP_TICKER_COLUMNS)
+            .order("added_at")
+            .execute()
+            .data
+        ) or []
+    finally:
+        client.session.close()
+
+
+# ── Admin console (all service_role; routers/admin.py checks permissions first,
+#    and the authz_* write functions check them again) ───────────────────────────
+
+def _rpc(name: str, params: dict):
+    return get_client().rpc(name, params).execute().data
+
+
+def list_users() -> list[dict]:
+    return _rpc("authz_list_users", {}) or []
+
+
+def list_audit(limit: int = 100, before: int | None = None) -> list[dict]:
+    return _rpc("authz_list_audit", {"p_limit": limit, "p_before": before}) or []
+
+
+def set_role(actor: str, target: str, role: str) -> None:
+    _rpc("authz_set_role", {"p_actor": actor, "p_target": target, "p_role": role})
+
+
+def set_membership(actor: str, group: str, target: str, role: str | None) -> None:
+    _rpc("authz_set_membership",
+         {"p_actor": actor, "p_group": group, "p_target": target, "p_role": role})
+
+
+def create_group(actor: str, slug: str, name: str) -> str:
+    return _rpc("authz_create_group", {"p_actor": actor, "p_slug": slug, "p_name": name})
+
+
+def rename_group(actor: str, group: str, name: str) -> None:
+    _rpc("authz_rename_group", {"p_actor": actor, "p_group": group, "p_name": name})
+
+
+def delete_group(actor: str, group: str) -> None:
+    _rpc("authz_delete_group", {"p_actor": actor, "p_group": group})
+
+
+def record_account_action(actor: str, action: str, target: str, detail: dict | None) -> None:
+    _rpc("authz_record",
+         {"p_actor": actor, "p_action": action, "p_target": target, "p_detail": detail})
+
+
+def invite_user(email: str, redirect_to: str) -> str:
+    """Send a Supabase Auth invite whose link lands on `redirect_to`; returns
+    the new user's id."""
+    response = get_client().auth.admin.invite_user_by_email(email, {"redirect_to": redirect_to})
+    return str(response.user.id)
+
+
+def delete_auth_user(user_id: str) -> None:
+    get_client().auth.admin.delete_user(user_id)
+
+
+def user_exists(user_id: str) -> bool:
+    try:
+        return get_client().auth.admin.get_user_by_id(user_id).user is not None
+    except AuthApiError as e:
+        if e.status == 404 or e.code == "user_not_found":
+            return False
+        raise
+
+
+def set_banned(user_id: str, banned: bool) -> None:
+    # ~100 years; "none" lifts the ban
+    get_client().auth.admin.update_user_by_id(
+        user_id, {"ban_duration": "876000h" if banned else "none"}
+    )
