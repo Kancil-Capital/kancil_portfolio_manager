@@ -11,14 +11,15 @@ import db.supabase as db
 import services.market_service as market_service
 import services.pead_service as pead_service
 import services.sentiment_service as sentiment_service
-from core.auth import get_current_user
+from core.authz import get_principal
 from db.models import CalendarEvent, CalendarResponse
 
 log = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/api/calendar",
     tags=["calendar"],
-    dependencies=[Depends(get_current_user)],
+    # get_principal, not just the JWT: it refuses disabled accounts
+    dependencies=[Depends(get_principal)],
 )
 
 

@@ -13,7 +13,7 @@ import pytest
 from postgrest.exceptions import APIError
 
 import db.supabase as db
-from routers import admin, me
+from routers import admin, calendar, me, news, research, tickers
 from tests.helpers import ALPHA_ID, auth_header, client_for, token_for
 from tests.helpers import SEEDED_IDS as UID
 
@@ -213,6 +213,35 @@ def test_an_invite_that_fails_partway_leaves_no_account_and_can_be_retried(monke
     assert r.status_code == 201                               # not "already has an account"
 
 
+def test_reinviting_a_pending_address_is_409_and_leaves_the_account_alone():
+    assert _call("POST", "/users", "admin",
+                 json={"email": "a@kancil.test", "group_id": ALPHA_ID}).status_code == 201
+    before = state()
+    r = _call("POST", "/users", "admin", json={"email": "A@kancil.test", "role": "readonly"})
+    assert (r.status_code, r.json()) == (409, {"detail": "a@kancil.test already has an account"})
+    assert state() == before
+
+
+def _audit_fails(monkeypatch):
+    def broken(*_args):
+        raise APIError({"code": "08006", "message": "connection lost"})
+    monkeypatch.setattr(db, "record_account_action", broken)
+
+
+def test_an_invite_that_cant_be_logged_is_taken_back(monkeypatch):
+    _audit_fails(monkeypatch)
+    with pytest.raises(APIError):
+        _call("POST", "/users", "admin", json={"email": "a@kancil.test"})
+    assert _user("a@kancil.test") is None
+
+
+def test_a_disable_that_cant_be_logged_is_undone(monkeypatch):
+    _audit_fails(monkeypatch)
+    with pytest.raises(APIError):
+        _call("POST", f"/users/{UID['viewer']}/disable", "admin")
+    assert _user("viewer@kancil.test")["disabled"] is False
+
+
 @pytest.mark.parametrize("code, status_code", [
     ("email_exists", 409), ("user_already_exists", 409),
     ("signup_disabled", 422), ("email_address_invalid", 400),
@@ -264,6 +293,21 @@ def test_disable_shuts_out_an_existing_session_and_enable_restores_it():
 
     assert _call("POST", f"/users/{UID['viewer']}/enable", "admin").status_code == 204
     assert _me("viewer", token).status_code == 200
+
+
+@pytest.mark.parametrize("router, path", [
+    (news.router, "/api/news"),
+    (calendar.router, "/api/calendar"),
+    (tickers.router, "/api/tickers"),
+    (research.router, "/api/research/NVDA"),
+    (research.router, "/api/research/NVDA/sentiment"),
+    (research.router, "/api/research/NVDA/sentiment-status"),
+])
+def test_a_disabled_account_is_refused_everywhere(router, path):
+    token = token_for("viewer")
+    assert _call("POST", f"/users/{UID['viewer']}/disable", "admin").status_code == 204
+    r = client_for(router).get(path, headers=auth_header(token))
+    assert (r.status_code, r.json()) == (403, {"detail": "This account is disabled"})
 
 
 @pytest.mark.parametrize("action", ["disable", "enable"])

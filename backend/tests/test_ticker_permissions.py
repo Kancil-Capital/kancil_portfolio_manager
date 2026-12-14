@@ -1,6 +1,6 @@
 """
 PATCH and DELETE on /api/tickers/{ticker} share one rule: owner or admin (issue #12).
-The DB and the auth dependency are faked.
+The DB and the auth dependencies are faked.
 """
 
 import pytest
@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 import routers.tickers as tickers
 from core.auth import get_current_user
+from core.authz import get_principal
 
 OWNER = {"email": "owner@kancil.test"}
 ADMIN = {"email": "admin@kancil.test", "app_metadata": {"role": "admin"}}
@@ -34,6 +35,7 @@ def client_as(user):
     app = FastAPI()
     app.include_router(tickers.router)
     app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_principal] = lambda: None  # not disabled
     return TestClient(app)
 
 

@@ -112,6 +112,11 @@ def invite_user(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing permission: users.manage")
     if body.group_id and not any(str(g["id"]) == str(body.group_id) for g in db.list_groups()):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Group not found")
+    # Supabase Auth re-sends an invite to an address that hasn't accepted yet
+    # and returns that existing account, which would then be changed (or, on a
+    # failure below, deleted). Refuse any address that already has an account.
+    if any((u.get("email") or "").lower() == email for u in db.list_users()):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{email} already has an account")
     try:
         user_id = db.invite_user(email)
     except AuthApiError as e:
@@ -132,6 +137,10 @@ def invite_user(
                 db.set_role(me, user_id, body.role)
             if body.group_id:
                 db.set_membership(me, str(body.group_id), user_id, "analyst")
+        # Inside the try: an invite that can't be logged is taken back too
+        db.record_account_action(me, "users.invite", user_id,
+                                 {"email": email, "role": body.role,
+                                  "group_id": str(body.group_id) if body.group_id else None})
     except Exception:
         # A half-set-up account would block a retry ("already has an account"),
         # so take it back; the invite email can't be
@@ -140,9 +149,6 @@ def invite_user(
         except Exception:
             log.exception("Could not remove %s after a failed invite", user_id)
         raise
-    db.record_account_action(me, "users.invite", user_id,
-                             {"email": email, "role": body.role,
-                              "group_id": str(body.group_id) if body.group_id else None})
     return InvitedUser(user_id=user_id)
 
 
@@ -168,8 +174,18 @@ def _set_disabled(user_id: UUID, actor: Principal, disabled: bool) -> None:
             "admin accounts can only be changed from a direct database session",
         )
     db.set_banned(str(user_id), disabled)
-    db.record_account_action(str(actor.user_id), "users.disable" if disabled else "users.enable",
-                             str(user_id), None)
+    try:
+        db.record_account_action(str(actor.user_id),
+                                 "users.disable" if disabled else "users.enable",
+                                 str(user_id), None)
+    except Exception:
+        # Every account change is in the audit log: undo one that can't be logged
+        try:
+            db.set_banned(str(user_id), not disabled)
+        except Exception:
+            log.exception("Could not undo the %s of %s after the audit log failed",
+                          "disable" if disabled else "enable", user_id)
+        raise
     invalidate_principal(user_id)
 
 

@@ -14,13 +14,15 @@ from pydantic import BaseModel
 import db.supabase as db
 from core import ticker_cache
 from core.auth import get_current_user
+from core.authz import get_principal
 from db.models import TrackedTicker
 
 log = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/api/tickers",
     tags=["tickers"],
-    dependencies=[Depends(get_current_user)],
+    # get_principal, not just the JWT: it refuses disabled accounts
+    dependencies=[Depends(get_principal)],
 )
 
 
