@@ -28,7 +28,7 @@ export function BlankState({ days, conf }: Pick<SearchState, "days" | "conf">) {
         {EXAMPLES.map((q) => (
           <Link
             key={q}
-            href={searchHref({ q, days, conf })}
+            href={searchHref({ q, days, conf, mode: "auto" })}
             className="rounded border border-bg-elevated px-2.5 py-1 font-mono text-xs transition-colors hover:border-brand hover:text-white"
             style={{ color: "#9ca3af" }}
           >
@@ -55,8 +55,8 @@ export function EmptyState({ q, days }: { q: string; days: number }) {
   );
 }
 
-/** The request failed */
-export function ErrorState({ onRetry }: { onRetry: () => void }) {
+/** The request failed (onRetry), or was refused with a reason to show (message) */
+export function ErrorState({ onRetry, message }: { onRetry?: () => void; message?: string }) {
   return (
     <div
       role="alert"
@@ -64,17 +64,23 @@ export function ErrorState({ onRetry }: { onRetry: () => void }) {
       style={{ borderColor: "#ef444455", background: "#ef444410" }}
     >
       <p className="text-sm" style={{ color: "#fca5a5" }}>
-        The search couldn&apos;t be completed. Check your connection and try again; if it keeps
-        failing, sign out and back in.
+        {message ?? (
+          <>
+            The search couldn&apos;t be completed. Check your connection and try again; if it
+            keeps failing, sign out and back in.
+          </>
+        )}
       </p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="rounded border px-3 py-1.5 text-xs text-white transition-colors hover:border-white"
-        style={{ borderColor: "#ef444480" }}
-      >
-        Try again
-      </button>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="rounded border px-3 py-1.5 text-xs text-white transition-colors hover:border-white"
+          style={{ borderColor: "#ef444480" }}
+        >
+          Try again
+        </button>
+      )}
     </div>
   );
 }

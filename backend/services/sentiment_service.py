@@ -7,7 +7,7 @@ lag correlations, stats, keyword cloud) from the articles/sentiments tables.
 import logging
 import re
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_EVEN, Decimal
 
 import pandas as pd
@@ -293,7 +293,6 @@ YF_SECTOR_TO_MODEL = {
     "industrials": "Industrials",
     "communication services": "Communication Services",
 }
-SECTOR_PREFIX_MIN = 3
 
 def _model_labels() -> tuple[set[str], set[str]]:
     """(sector labels, region labels) the sentiment model writes to sentiments.affected.
@@ -318,11 +317,12 @@ def _parse_ts(values: pd.Series) -> pd.Series:
 
 
 def _match_sectors(q: str, tracked_sectors: set[str], model_sectors: set[str]) -> list[str]:
-    """The tracked yfinance sectors q names, or [] for a theme search:
-    1. q equals a tracked sector (case-insensitive);
+    """The tracked yfinance sectors q names exactly (case-insensitive), or [] for a
+    theme search:
+    1. q equals a tracked sector;
     2. q equals a model sector label: every tracked sector that maps to it
-       ("Consumer" → Consumer Cyclical + Consumer Defensive);
-    3. q (3+ chars) is a prefix of exactly one tracked sector. Ambiguous → []."""
+       ("Consumer" → Consumer Cyclical + Consumer Defensive).
+    Partial names ("tech", "health") are themes: they're common words in news."""
     ql = q.lower()
     by_lower = {s.lower(): s for s in tracked_sectors}
     if ql in by_lower:
@@ -330,11 +330,26 @@ def _match_sectors(q: str, tracked_sectors: set[str], model_sectors: set[str]) -
     for label in model_sectors:
         if label.lower() == ql:
             return sorted(s for s in tracked_sectors if YF_SECTOR_TO_MODEL.get(s.lower()) == label)
-    if len(ql) >= SECTOR_PREFIX_MIN:
-        found = [s for s in tracked_sectors if s.lower().startswith(ql)]
-        if len(found) == 1:
-            return found
     return []
+
+
+def window_start(end: datetime, days: int) -> datetime:
+    """Midnight UTC starting a window of `days` whole UTC days that ends with
+    end's day (included, up to end): days=7 on a Monday afternoon starts on the
+    Tuesday before. Every number and daily bar uses this window."""
+    first_day = end.astimezone(timezone.utc).date() - timedelta(days=days - 1)
+    return datetime.combine(first_day, time.min, tzinfo=timezone.utc)
+
+
+def oldest_scrape(tracked: list[dict]) -> datetime | None:
+    """The oldest last_scraped among sentiment-ready tickers, or None if none has
+    one. The newest would let one on-demand scrape hide a failed daily run; the
+    oldest says how far back every ready ticker's news is complete. Tickers whose
+    first scrape is still running are left out: they'd look stale until it ends."""
+    stamps = _parse_ts(pd.Series(
+        [r.get("last_scraped") for r in tracked if r.get("sentiment_ready")], dtype=object,
+    )).dropna()
+    return None if stamps.empty else stamps.min().to_pydatetime()
 
 
 def _theme_search(
@@ -408,7 +423,7 @@ def _theme_search(
 
 
 def _sector_search(
-    sectors: list[str], tracked: dict[str, dict], end: datetime, days: int,
+    sectors: list[str], tracked: dict[str, dict], start: datetime, end: datetime,
     min_confidence: float, sector_labels: set[str],
 ) -> dict:
     """The sector view, from one sector_sentiment call (aggregated in SQL)."""
@@ -419,7 +434,7 @@ def _sector_search(
         model_label = None
 
     wanted = sorted(members) + ([model_label] if model_label else [])
-    found = db.sector_sentiment(wanted, end - timedelta(days=days), end, min_confidence)
+    found = db.sector_sentiment(wanted, start, end, min_confidence)
     stats = {p["affected"]: p for p in found["per_affected"]}
     means = {t: stats.get(t, {}).get("mean") for t in members}
 
@@ -451,32 +466,34 @@ def _sector_search(
 
 
 def search_keyword(
-    q: str, days: int, min_confidence: float, limit: int = 20
+    q: str, days: int, min_confidence: float, mode: str = "auto", limit: int = 20
 ) -> KeywordSearchResponse:
-    """Search stored news for q. A q naming a tracked sector gives the sector view
-    (match_type "sector"); anything else gives the theme view over articles whose
-    title or body matches q. Tickers and company names are resolved in the frontend.
+    """Search stored news for q over the last `days` whole UTC days (window_start).
+    In mode "auto", a q naming a tracked sector or model sector label exactly gives
+    the sector view (match_type "sector"); anything else, and every q in mode
+    "theme", gives the theme view over articles whose title or body matches q.
+    Tickers and company names are resolved in the frontend.
     min_confidence filters the sentiment rows behind every number and each article's
     sentiments list, never which articles match: total_matches, daily and articles
     cover every matching article.
     A theme q made only of exclusions ("-recall") raises APIError 22023 from the DB.
     DB calls: tracked_tickers, then one RPC: sector_sentiment or search_sentiment."""
     q = q.strip()
-    tracked = {r["ticker"]: r for r in db.get_all_tracked_tickers(exclude_untracked=True)}
-    scraped = _parse_ts(pd.Series([r.get("last_scraped") for r in tracked.values()], dtype=object))
-    last = scraped.max() if not scraped.empty else None
-    last_updated = None if last is None or pd.isna(last) else last.to_pydatetime()
+    tracked_rows = db.get_all_tracked_tickers(exclude_untracked=True)
+    tracked = {r["ticker"]: r for r in tracked_rows}
 
     sector_labels, region_labels = _model_labels()
     end = datetime.now(tz=timezone.utc)
+    start = window_start(end, days)
     tracked_sectors = {r["sector"] for r in tracked.values() if r.get("sector")}
-    sectors = _match_sectors(q, tracked_sectors, sector_labels)
+    sectors = _match_sectors(q, tracked_sectors, sector_labels) if mode == "auto" else []
 
-    base = dict(query=q, days=days, min_confidence=min_confidence, last_updated=last_updated,
+    base = dict(query=q, days=days, min_confidence=min_confidence,
+                last_updated=oldest_scrape(tracked_rows),
                 tickers=[], related=[], daily=[], articles=[], sector=None, sector_rows=[])
     if sectors:
-        result = _sector_search(sectors, tracked, end, days, min_confidence, sector_labels)
+        result = _sector_search(sectors, tracked, start, end, min_confidence, sector_labels)
         return KeywordSearchResponse(**(base | result), match_type="sector")
-    result = _theme_search(q, tracked, end - timedelta(days=days), end, min_confidence, limit,
+    result = _theme_search(q, tracked, start, end, min_confidence, limit,
                            sector_labels, region_labels)
     return KeywordSearchResponse(**(base | result), match_type="theme")

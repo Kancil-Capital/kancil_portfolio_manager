@@ -1,7 +1,10 @@
 "use client";
 
 import { Suspense } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowRight, BarChart2 } from "lucide-react";
+import { ApiError, errorDetail, shouldRetry } from "@/lib/apiError";
 import { useSearchSentimentKeyword } from "@/lib/generated/sentiment/sentiment";
 import { useListTickers } from "@/lib/generated/tickers/tickers";
 import { BlankState, EmptyState, ErrorState } from "@/components/sentiment-portal/EmptyState";
@@ -10,40 +13,46 @@ import { SearchForm } from "@/components/sentiment-portal/SearchForm";
 import { SectorResults } from "@/components/sentiment-portal/SectorResults";
 import { ThemeResults } from "@/components/sentiment-portal/ThemeResults";
 import {
-  findTicker,
   readSearchState,
   searchHref,
+  suggestTicker,
+  tickerToOpen,
   type SearchState,
 } from "@/components/sentiment-portal/searchState";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 function SentimentPortal() {
   const router = useRouter();
-  // The search lives in the URL (q, days, conf), so it can be shared and survives refresh
+  // The search lives in the URL (q, days, conf, mode), so it can be shared and survives refresh
   const state = readSearchState(useSearchParams());
-  const { q, days, conf } = state;
+  const { q, days, conf, mode } = state;
 
   const { data: tickersRes, isLoading: tickersLoading } = useListTickers();
   const tickers = tickersRes?.data ?? [];
 
   const { data: res, error, isLoading, mutate } = useSearchSentimentKeyword(
-    { q, days, min_confidence: conf },
-    { swr: { enabled: q.length > 0, revalidateOnFocus: false } },
+    { q, days, min_confidence: conf, mode },
+    // A refusal (422) isn't retried: asking again gets the same answer
+    { swr: { enabled: q.length > 0, revalidateOnFocus: false, shouldRetryOnError: shouldRetry } },
   );
   const result = res?.status === 200 ? res.data : undefined;
+  // Refused, not failed (e.g. a search made only of exclusions): say why, no retry
+  const refusal = error instanceof ApiError && error.status === 422 ? errorDetail(error) : null;
+  const suggested = q ? suggestTicker(q, tickers) : null;
 
   function go(next: SearchState, how: "push" | "replace") {
     router[how](searchHref(next), { scroll: false });
   }
 
   function handleSubmit(query: string) {
-    // A tracked ticker or company name goes straight to its research page: no search
-    const ticker = findTicker(query, tickers);
+    // Only "NVDA" or "$nvda" skips the search; "nvda" or "Nvidia" searches, with a link
+    const ticker = tickerToOpen(query, tickers);
     if (ticker) {
       router.push(`/research/${encodeURIComponent(ticker)}`);
       return;
     }
-    go({ q: query, days, conf }, "push");
+    // A new search starts in auto mode: "search as a topic" applies to one query
+    go({ q: query, days, conf, mode: "auto" }, "push");
   }
 
   return (
@@ -62,8 +71,12 @@ function SentimentPortal() {
         />
       </div>
 
+      {suggested && <TickerChip ticker={suggested} />}
+
       {!q ? (
         <BlankState days={days} conf={conf} />
+      ) : refusal ? (
+        <ErrorState message={refusal} />
       ) : error ? (
         <ErrorState onRetry={() => mutate()} />
       ) : isLoading || !result ? (
@@ -81,8 +94,17 @@ function SentimentPortal() {
                   <span className="font-mono text-white">&ldquo;{result.query}&rdquo;</span>
                 </>
               )}
-              {" "}· last <span className="font-mono">{result.days}</span> days
+              {" "}· last <span className="font-mono">{result.days}</span> days (UTC, today included)
             </p>
+            {result.match_type === "sector" ? (
+              <ModeLink href={searchHref({ ...state, mode: "theme" })}>
+                Search &ldquo;{result.query}&rdquo; in article text instead
+              </ModeLink>
+            ) : mode === "theme" ? (
+              <ModeLink href={searchHref({ ...state, mode: "auto" })}>
+                Show the sector view instead
+              </ModeLink>
+            ) : null}
             <DataFreshness key={result.last_updated ?? "never"} lastUpdated={result.last_updated} />
           </div>
 
@@ -96,6 +118,36 @@ function SentimentPortal() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Shown above the results when q looks like a tracked ticker or company name */
+function TickerChip({ ticker }: { ticker: string }) {
+  return (
+    <Link
+      href={`/research/${encodeURIComponent(ticker)}`}
+      className="flex w-fit items-center gap-2 rounded-full border border-bg-elevated bg-bg-surface px-3 py-1.5 text-xs transition-colors hover:border-brand hover:text-white"
+      style={{ color: "#d1d5db" }}
+    >
+      <BarChart2 size={13} aria-hidden />
+      Go to <span className="font-mono text-white">{ticker}</span> research
+      <ArrowRight size={12} aria-hidden />
+    </Link>
+  );
+}
+
+/** Switches between the sector view and a text search for the same query */
+function ModeLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      replace
+      scroll={false}
+      className="w-fit text-xs underline decoration-dotted underline-offset-2 transition-colors hover:text-white"
+      style={{ color: "#9ca3af" }}
+    >
+      {children}
+    </Link>
   );
 }
 

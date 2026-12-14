@@ -458,8 +458,8 @@ class SectorTickerRow(BaseModel):
     avg_confidence: float | None
     article_count: int
     trend_7d: float | None = Field(
-        description="Mean of the last 7 days minus mean of the 7 days before; "
-                    "null if either is empty"
+        description="Mean of the last 7 UTC days (today included) minus mean of the 7 "
+                    "days before; null if either is empty"
     )
     vs_sector: float | None = Field(
         description="This ticker's mean minus the mean of the sector's other tickers with data"
@@ -470,10 +470,11 @@ class SectorTickerRow(BaseModel):
 class KeywordSearchResponse(BaseModel):
     query: str
     match_type: Literal["theme", "sector"]
-    days: int
+    days: int = Field(description="Window in whole UTC days: today and the days - 1 before")
     min_confidence: float
     last_updated: datetime | None = Field(
-        description="Most recent scrape of any tracked ticker (max last_scraped)"
+        description="Oldest last scrape among sentiment-ready tracked tickers: every ready "
+                    "ticker's news is complete up to here. Null if none has been scraped"
     )
     total_matches: int = Field(
         description="Distinct matching articles in the window, whatever their confidence. "

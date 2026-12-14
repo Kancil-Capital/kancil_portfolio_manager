@@ -38,7 +38,9 @@ export function Panel({
 
 // ── Data freshness ─────────────────────────────────────────────────────────────
 
-/** Render with key={lastUpdated}: the clock is read once per mount, so new results re-check it */
+/** lastUpdated is the oldest last scrape among ready tickers: every ticker's news is
+ *  complete up to then. Render with key={lastUpdated}: the clock is read once per
+ *  mount, so new results re-check it. */
 export function DataFreshness({ lastUpdated }: { lastUpdated: string | null }) {
   const [stale] = useState(() => isStale(lastUpdated, Date.now()));
   return (
@@ -47,7 +49,8 @@ export function DataFreshness({ lastUpdated }: { lastUpdated: string | null }) {
         <Clock size={11} aria-hidden />
         {lastUpdated ? (
           <>
-            Data as of <span className="font-mono" style={{ color: "#9ca3af" }}>{formatUtcDateTime(lastUpdated)}</span>
+            Every ticker&apos;s news is up to date as of{" "}
+            <span className="font-mono" style={{ color: "#9ca3af" }}>{formatUtcDateTime(lastUpdated)}</span>
           </>
         ) : (
           "No scrape recorded yet"
@@ -62,7 +65,7 @@ export function DataFreshness({ lastUpdated }: { lastUpdated: string | null }) {
           <TriangleAlert size={14} className="mt-px shrink-0" aria-hidden />
           <span>
             {lastUpdated
-              ? `Stored news was last updated ${formatRelativeTime(lastUpdated)}, more than ${STALE_AFTER_HOURS} hours ago. `
+              ? `At least one tracked ticker was last scraped ${formatRelativeTime(lastUpdated)}, more than ${STALE_AFTER_HOURS} hours ago. `
               : "No tracked ticker has been scraped yet. "}
             The daily scrape runs at 22:00 UTC, so recent articles may be missing.
           </span>

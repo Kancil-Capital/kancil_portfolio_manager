@@ -1,7 +1,10 @@
 // Pure logic for the Sentiment Portal page: which queries open a research page, and
 // how the search is kept in the URL. No React here, so it can be unit-tested.
 
-import type { SearchSentimentKeywordDays } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
+import type {
+  SearchSentimentKeywordDays,
+  SearchSentimentKeywordMode,
+} from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 
 export const DAY_OPTIONS = [7, 30, 90] as const satisfies readonly SearchSentimentKeywordDays[];
 export const DEFAULT_DAYS: SearchSentimentKeywordDays = 30;
@@ -18,6 +21,8 @@ export interface SearchState {
   q: string;
   days: SearchSentimentKeywordDays;
   conf: number;
+  /** "theme" searches article text even when q names a sector exactly */
+  mode: SearchSentimentKeywordMode;
 }
 
 interface TickerLike {
@@ -26,8 +31,8 @@ interface TickerLike {
   status: string;
 }
 
-/** Read q/days/conf from the URL; anything missing or not an offered option falls
- *  back to the default, so a hand-edited link can't send an invalid request. */
+/** Read q/days/conf/mode from the URL; anything missing or not an offered option
+ *  falls back to the default, so a hand-edited link can't send an invalid request. */
 export function readSearchState(params: { get(name: string): string | null }): SearchState {
   const q = (params.get("q") ?? "").trim().slice(0, 100);
   const days = Number(params.get("days"));
@@ -38,6 +43,7 @@ export function readSearchState(params: { get(name: string): string | null }): S
       ? (days as SearchSentimentKeywordDays)
       : DEFAULT_DAYS,
     conf: CONFIDENCE_OPTIONS.some((o) => o.value === conf) ? conf : DEFAULT_CONFIDENCE,
+    mode: params.get("mode") === "theme" ? "theme" : "auto",
   };
 }
 
@@ -47,6 +53,8 @@ export function searchHref(state: SearchState): string {
     days: String(state.days),
     conf: String(state.conf),
   });
+  // Left out when "auto", the default, so ordinary links stay short
+  if (state.mode === "theme") params.set("mode", "theme");
   return `/sentiment-portal?${params}`;
 }
 
@@ -67,17 +75,39 @@ export function nameWords(name: string): string[] {
   return words;
 }
 
+function trackedOnly(tickers: readonly TickerLike[]): TickerLike[] {
+  return tickers.filter((t) => t.status !== "untracked");
+}
+
 /**
- * The tracked ticker q names, or null to search stored news instead.
- * - q is a tracked ticker, case-insensitive, with or without a leading "$";
- * - or q's words (3+ letters in all) start exactly one tracked company's name,
- *   word by word: "nvidia" and "micron" match, "tech" doesn't match "Micron Technology".
+ * The tracked ticker to open instead of searching, or null to search stored news.
+ * Only an unmistakable ticker opens a research page: q is a tracked ticker typed in
+ * capitals ("NVDA"), or any case after a "$" ("$nvda"). Lower case ("ai", "on") and
+ * company names are searched as topics; suggestTicker offers the research page then.
  * Untracked tickers don't count: the backend leaves them out of results too.
  */
-export function findTicker(q: string, tickers: readonly TickerLike[]): string | null {
+export function tickerToOpen(q: string, tickers: readonly TickerLike[]): string | null {
+  const query = q.trim();
+  const cashtag = query.startsWith("$");
+  const symbol = (cashtag ? query.slice(1) : query).trim();
+  if (!symbol) return null;
+  const match = trackedOnly(tickers).find((t) =>
+    cashtag ? t.ticker.toUpperCase() === symbol.toUpperCase() : t.ticker === symbol,
+  );
+  return match?.ticker ?? null;
+}
+
+/**
+ * A tracked ticker q probably means, offered as a "Go to … research" link above the
+ * results, or null:
+ * - q is a tracked ticker in any case ("nvda", "ai");
+ * - or q's words (3+ letters in all) start exactly one tracked company's name,
+ *   word by word: "nvidia" and "micron" match, "tech" doesn't match "Micron Technology".
+ */
+export function suggestTicker(q: string, tickers: readonly TickerLike[]): string | null {
   const query = q.trim();
   if (!query) return null;
-  const tracked = tickers.filter((t) => t.status !== "untracked");
+  const tracked = trackedOnly(tickers);
 
   const symbol = query.replace(/^\$/, "").toUpperCase();
   const exact = tracked.find((t) => t.ticker.toUpperCase() === symbol);
@@ -116,7 +146,8 @@ export function formatUtcDateTime(iso: string): string {
 
 export const STALE_AFTER_HOURS = 26;
 
-/** The daily scrape runs every 24h, so more than 26h since the last one means a run was missed */
+/** lastUpdated is the oldest ready ticker's last scrape. The daily scrape runs every
+ *  24h, so more than 26h since then means some ticker missed a run. */
 export function isStale(lastUpdated: string | null, now: number): boolean {
   if (!lastUpdated) return true;
   return now - new Date(lastUpdated).getTime() > STALE_AFTER_HOURS * 3600 * 1000;

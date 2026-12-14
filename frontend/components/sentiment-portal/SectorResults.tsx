@@ -91,7 +91,8 @@ export function SectorResults({ data }: { data: KeywordSearchResponse }) {
         footnote={
           <>
             vs sector = this stock&apos;s mean minus the average of the other stocks&apos; means.
-            7-day trend compares the last 7 days with the 7 before, whatever window is selected.
+            7-day trend compares the last 7 UTC days (today included) with the 7 before,
+            whatever window is selected.
             Descriptive, not a price signal.
           </>
         }

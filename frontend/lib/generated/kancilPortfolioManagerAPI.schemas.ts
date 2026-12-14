@@ -322,7 +322,7 @@ export interface SectorTickerRow {
   mean: number | null;
   avg_confidence: number | null;
   article_count: number;
-  /** Mean of the last 7 days minus mean of the 7 days before; null if either is empty */
+  /** Mean of the last 7 UTC days (today included) minus mean of the 7 days before; null if either is empty */
   trend_7d: number | null;
   /** This ticker's mean minus the mean of the sector's other tickers with data */
   vs_sector: number | null;
@@ -332,9 +332,10 @@ export interface SectorTickerRow {
 export interface KeywordSearchResponse {
   query: string;
   match_type: KeywordSearchResponseMatchType;
+  /** Window in whole UTC days: today and the days - 1 before */
   days: number;
   min_confidence: number;
-  /** Most recent scrape of any tracked ticker (max last_scraped) */
+  /** Oldest last scrape among sentiment-ready tracked tickers: every ready ticker's news is complete up to here. Null if none has been scraped */
   last_updated: string | null;
   /** Distinct matching articles in the window, whatever their confidence. Sector view: articles naming the sector's tickers or its model label */
   total_matches: number;
@@ -626,7 +627,7 @@ export type SearchSentimentKeywordParams = {
  */
 q: string;
 /**
- * Window in days
+ * Window in whole UTC days, today included
  */
 days?: SearchSentimentKeywordDays;
 /**
@@ -634,6 +635,10 @@ days?: SearchSentimentKeywordDays;
  * @maximum 1
  */
 min_confidence?: number;
+/**
+ * auto: an exact sector name gives the sector view; theme: always search article text
+ */
+mode?: SearchSentimentKeywordMode;
 };
 
 export type SearchSentimentKeywordDays = typeof SearchSentimentKeywordDays[keyof typeof SearchSentimentKeywordDays];
@@ -643,6 +648,14 @@ export const SearchSentimentKeywordDays = {
   NUMBER_7: 7,
   NUMBER_30: 30,
   NUMBER_90: 90,
+} as const;
+
+export type SearchSentimentKeywordMode = typeof SearchSentimentKeywordMode[keyof typeof SearchSentimentKeywordMode];
+
+
+export const SearchSentimentKeywordMode = {
+  auto: 'auto',
+  theme: 'theme',
 } as const;
 
 export type ListAuditLogParams = {

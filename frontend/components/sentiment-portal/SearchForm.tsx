@@ -112,7 +112,10 @@ export function SearchForm({
           Use <span className="font-mono" style={{ color: "#9ca3af" }}>&quot;quotes&quot;</span> for an
           exact phrase and <span className="font-mono" style={{ color: "#9ca3af" }}>-word</span> to
           exclude, e.g. <span className="font-mono" style={{ color: "#9ca3af" }}>&quot;AI chips&quot; -nvidia</span>.
-          A tracked ticker or company name opens its research page; a sector name shows the sector.
+          A tracked ticker in capitals (<span className="font-mono" style={{ color: "#9ca3af" }}>NVDA</span>)
+          or with <span className="font-mono" style={{ color: "#9ca3af" }}>$</span> opens its research page;
+          an exact sector name (<span className="font-mono" style={{ color: "#9ca3af" }}>Technology</span>)
+          shows the sector.
         </p>
         <p id="sentiment-portal-conf-help">
           Confidence filters the sentiment tags behind the numbers, not which articles match.

@@ -32,7 +32,8 @@ CREATE INDEX articles_search_tsv_idx ON public.articles USING gin (search_tsv);
 -- Returns:
 --   total_matches  distinct matching articles
 --   daily          [{date 'YYYY-MM-DD', count}] for every UTC day from start_ts's
---                  date to end_ts's, oldest first, 0 where nothing matched
+--                  date to end_ts's, oldest first, 0 where nothing matched (the
+--                  backend starts the window at midnight UTC, so N days give N bars)
 --   per_affected   [{affected, match_count, mean_score, avg_conf}] over the
 --                  matching articles' rows with confidence >= min_conf
 --   baseline       [{affected, mean, count}] for each tracked ticker (status not
@@ -170,11 +171,11 @@ $$;
 --                  the values, whatever its confidence
 --   per_affected   [{affected, count, mean, avg_conf, last7_mean, prev7_mean}] for
 --                  each value with a row (confidence >= min_conf) in the window or
---                  the 14 days before end_ts. count, mean and avg_conf cover the
---                  window (count 0, the others null, when it has none);
---                  last7_mean covers [end_ts - 7 days, end_ts] and prev7_mean
---                  [end_ts - 14 days, end_ts - 7 days), whatever the window, so a
---                  7-day window still gets a trend.
+--                  the trend's 14 days. count, mean and avg_conf cover the window
+--                  (count 0, the others null, when it has none). The trend is in
+--                  whole UTC days, whatever the window, so a 7-day window still gets
+--                  one: last7_mean covers end_ts's UTC day and the 6 before it (up
+--                  to end_ts), prev7_mean the 7 UTC days before those.
 -- One row per (article, affected) (the primary key), so count is also the number
 -- of distinct articles.
 CREATE OR REPLACE FUNCTION public.sector_sentiment(
@@ -189,13 +190,17 @@ STABLE
 SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $$
-    WITH candidates AS MATERIALIZED (
+    WITH week AS (
+        -- Midnight UTC starting the last 7 days (end_ts's day included)
+        SELECT date_trunc('day', end_ts, 'UTC') - interval '6 days' AS start
+    ),
+    candidates AS MATERIALIZED (
         SELECT s.affected, s.score, s.confidence, s.article_id, a.timestamp,
                a.timestamp >= start_ts AS in_window
-        FROM sentiments s
+        FROM week, sentiments s
         JOIN articles a ON a.id = s.article_id
         WHERE s.affected = ANY (sector_sentiment.affected)
-          AND a.timestamp >= least(start_ts, end_ts - interval '14 days')
+          AND a.timestamp >= least(start_ts, week.start - interval '7 days')
           AND a.timestamp <= end_ts
     ),
     kept AS (
@@ -206,12 +211,11 @@ AS $$
                count(*) FILTER (WHERE k.in_window) AS count,
                avg(k.score::numeric) FILTER (WHERE k.in_window) AS mean,
                avg(k.confidence::numeric) FILTER (WHERE k.in_window) AS avg_conf,
+               avg(k.score::numeric) FILTER (WHERE k.timestamp >= week.start) AS last7_mean,
                avg(k.score::numeric) FILTER (
-                   WHERE k.timestamp >= end_ts - interval '7 days') AS last7_mean,
-               avg(k.score::numeric) FILTER (
-                   WHERE k.timestamp >= end_ts - interval '14 days'
-                     AND k.timestamp < end_ts - interval '7 days') AS prev7_mean
-        FROM kept k
+                   WHERE k.timestamp >= week.start - interval '7 days'
+                     AND k.timestamp < week.start) AS prev7_mean
+        FROM week, kept k
         GROUP BY k.affected
     )
     SELECT jsonb_build_object(

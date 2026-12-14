@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  findTicker,
   formatUtcDateTime,
   formatUtcDay,
   isStale,
@@ -8,6 +7,8 @@ import {
   nameWords,
   readSearchState,
   searchHref,
+  suggestTicker,
+  tickerToOpen,
 } from "./searchState";
 
 const TICKERS = [
@@ -17,15 +18,50 @@ const TICKERS = [
   { ticker: "MU", name: "Micron Technology, Inc.", status: "new" },
   { ticker: "GM", name: "General Motors Company", status: "tracking" },
   { ticker: "GE", name: "General Electric Company", status: "tracking" },
+  { ticker: "AI", name: "C3.ai, Inc.", status: "tracking" },      // a ticker that's a word
   { ticker: "AMD", name: "Advanced Micro Devices, Inc.", status: "untracked" },
 ];
 
-describe("findTicker", () => {
+describe("tickerToOpen", () => {
   test.each([
     ["NVDA", "NVDA"],
+    ["  NVDA ", "NVDA"],
+    ["MU", "MU"],              // a 2-letter ticker still matches exactly
+    ["AI", "AI"],              // in capitals it's the ticker
+    ["$aapl", "AAPL"],         // "$" says ticker, in any case
+    ["$NVDA", "NVDA"],
+    [" $ asml", "ASML"],
+  ])("%p opens %p", (q, ticker) => {
+    expect(tickerToOpen(q, TICKERS)).toBe(ticker);
+  });
+
+  test.each([
+    "nvda",                    // lower case is a topic search (with a link)
+    "Nvda",
+    "ai",                      // the CTO's example: AI news, not C3.ai's page
+    "NVIDIA",                  // a company name, even in capitals, isn't a ticker
+    "Apple",
+    "AMD",                     // untracked
+    "$AMD",
+    "$",
+    "TSLA",                    // not tracked at all
+    "Technology",
+    "",
+    "   ",
+  ])("%p searches stored news", (q) => {
+    expect(tickerToOpen(q, TICKERS)).toBeNull();
+  });
+
+  test("with no tickers loaded, everything searches", () => {
+    expect(tickerToOpen("NVDA", [])).toBeNull();
+  });
+});
+
+describe("suggestTicker", () => {
+  test.each([
     ["nvda", "NVDA"],
+    ["ai", "AI"],
     ["  $aapl ", "AAPL"],
-    ["MU", "MU"],                 // a 2-letter ticker still matches exactly
     ["NVIDIA", "NVDA"],
     ["nvidia corp", "NVDA"],
     ["Apple", "AAPL"],
@@ -34,8 +70,8 @@ describe("findTicker", () => {
     ["Micron", "MU"],
     ["micron technology", "MU"],
     ["General Motors", "GM"],
-  ])("%p opens %p", (q, ticker) => {
-    expect(findTicker(q, TICKERS)).toBe(ticker);
+  ])("%p suggests %p", (q, ticker) => {
+    expect(suggestTicker(q, TICKERS)).toBe(ticker);
   });
 
   test.each([
@@ -49,12 +85,8 @@ describe("findTicker", () => {
     "Mi",                  // under 3 letters, and not a ticker
     "",
     "   ",
-  ])("%p searches stored news", (q) => {
-    expect(findTicker(q, TICKERS)).toBeNull();
-  });
-
-  test("with no tickers loaded, everything searches", () => {
-    expect(findTicker("NVDA", [])).toBeNull();
+  ])("%p suggests nothing", (q) => {
+    expect(suggestTicker(q, TICKERS)).toBeNull();
   });
 });
 
@@ -74,16 +106,23 @@ describe("Sentiment Portal URL state", () => {
   const params = (s: string) => new URLSearchParams(s);
 
   test("round-trips through the URL", () => {
-    const state = { q: '"AI chips" -nvidia', days: 90 as const, conf: 0.5 };
-    const href = searchHref(state);
-    expect(href.startsWith("/sentiment-portal?")).toBe(true);
-    expect(readSearchState(params(href.split("?")[1]))).toEqual(state);
+    for (const mode of ["auto", "theme"] as const) {
+      const state = { q: '"AI chips" -nvidia', days: 90 as const, conf: 0.5, mode };
+      const href = searchHref(state);
+      expect(href.startsWith("/sentiment-portal?")).toBe(true);
+      expect(readSearchState(params(href.split("?")[1]))).toEqual(state);
+    }
+  });
+
+  test("auto mode, the default, stays out of the URL", () => {
+    expect(searchHref({ q: "tariff", days: 30, conf: 0.25, mode: "auto" })).not.toContain("mode");
+    expect(searchHref({ q: "Technology", days: 30, conf: 0.25, mode: "theme" })).toContain("mode=theme");
   });
 
   test("missing or invalid values fall back to the defaults", () => {
-    expect(readSearchState(params(""))).toEqual({ q: "", days: 30, conf: 0.25 });
-    expect(readSearchState(params("q=%20tariff%20&days=14&conf=0.3"))).toEqual({
-      q: "tariff", days: 30, conf: 0.25,
+    expect(readSearchState(params(""))).toEqual({ q: "", days: 30, conf: 0.25, mode: "auto" });
+    expect(readSearchState(params("q=%20tariff%20&days=14&conf=0.3&mode=sector"))).toEqual({
+      q: "tariff", days: 30, conf: 0.25, mode: "auto",
     });
     expect(readSearchState(params("q=x&days=abc&conf=")).days).toBe(30);
   });
