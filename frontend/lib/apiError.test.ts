@@ -11,6 +11,10 @@ describe("errorDetail", () => {
 });
 
 describe("shouldRetry", () => {
+  test("a 401 is retried: the token may have just been refreshed", () => {
+    expect(shouldRetry(new ApiError(401, "{}"))).toBe(true);
+  });
+
   test.each([403, 404, 422, 429])("a %i is a refusal, not worth asking again", (status) => {
     expect(shouldRetry(new ApiError(status, "{}"))).toBe(false);
   });
@@ -35,6 +39,15 @@ describe("researchErrorMessage", () => {
     const e = new ApiError(429, '{"detail":"You can add up to 5 new tickers a day. Try again tomorrow."}');
     expect(researchErrorMessage(e, "XYZ")).toBe("You can add up to 5 new tickers a day. Try again tomorrow.");
     expect(researchErrorMessage(new ApiError(429, "{}"), "XYZ")).toContain("today's limit");
+  });
+
+  test("other 403s say what actually happened", () => {
+    expect(researchErrorMessage(new ApiError(403, '{"detail":"This account is disabled"}'), "NVDA"))
+      .toBe("Your account has been disabled. Ask an admin if you think this is a mistake.");
+    for (const body of ['{"detail":"Missing permission: research.read"}', "{}"]) {
+      expect(researchErrorMessage(new ApiError(403, body), "NVDA"))
+        .toBe("Your account doesn't have access to research. Ask an admin if you need it.");
+    }
   });
 
   test("a bad symbol and an unknown one", () => {

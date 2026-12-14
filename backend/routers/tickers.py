@@ -16,7 +16,6 @@ import db.supabase as db
 from core import ticker_cache
 from core.authz import Principal, get_principal, require_permission
 from db.models import TrackedTicker
-from routers.research import _symbol
 
 log = logging.getLogger(__name__)
 router = APIRouter(
@@ -75,11 +74,18 @@ def list_tickers(principal: Principal = Depends(get_principal)):
     return [_row_to_ticker(row, principal) for row in rows]
 
 
+def _existing_symbol(ticker: str) -> str:
+    """The path symbol for a change to a row that already exists. Not checked
+    against the new-symbol format: a row saved before that check must still be
+    changeable and removable, and an unknown symbol is 404 anyway."""
+    return ticker.strip().upper()
+
+
 @router.patch("/{ticker}", response_model=TrackedTicker, operation_id="updateTickerStatus")
 def update_ticker_status(
     ticker: str, body: UpdateTickerRequest, principal: Principal = Depends(get_principal)
 ):
-    ticker = _symbol(ticker)
+    ticker = _existing_symbol(ticker)
     if not _can_manage(_existing(ticker), principal):
         raise HTTPException(
             status_code=403,
@@ -96,7 +102,7 @@ def update_ticker_status(
 
 @router.delete("/{ticker}", status_code=204, operation_id="deleteTicker")
 def delete_ticker(ticker: str, principal: Principal = Depends(get_principal)):
-    ticker = _symbol(ticker)
+    ticker = _existing_symbol(ticker)
     if not _can_manage(_existing(ticker), principal):
         raise HTTPException(status_code=403, detail="You can only delete tickers you added")
 

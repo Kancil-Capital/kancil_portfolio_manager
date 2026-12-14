@@ -103,10 +103,20 @@ def test_delete(name, expected):
     assert (db.get_tracked_ticker("NVDA") is None) == (expected == 204)
 
 
+@pytest.mark.parametrize("legacy", ["BRK B", "A" * 16])
+def test_a_row_saved_before_symbol_checks_can_still_be_changed_and_removed(legacy):
+    db.get_client().table("tracked_tickers").insert(
+        {"ticker": legacy, "name": "Old row", "status": "tracking"}).execute()
+    assert patch("admin", legacy.lower()).status_code == 200
+    assert db.get_tracked_ticker(legacy)["status"] == "held"
+    assert delete("admin", legacy).status_code == 204
+    assert db.get_tracked_ticker(legacy) is None
+
+
 @pytest.mark.parametrize("raw", ["NV%20DA", "A" * 16, "%24%24"])
-def test_patch_and_delete_validate_the_symbol_like_research_does(raw):
-    assert patch("analyst", raw).status_code == 422
-    assert delete("analyst", raw).status_code == 422
+def test_patch_and_delete_of_a_symbol_nobody_tracks_is_404(raw):
+    assert patch("admin", raw).status_code == 404
+    assert delete("admin", raw).status_code == 404
     assert db.get_tracked_ticker("NVDA") is not None
 
 
@@ -152,3 +162,8 @@ def test_list_reports_can_manage(name, can_manage_nvda, can_manage_aapl):
     assert rows["NVDA"]["can_manage"] is can_manage_nvda
     assert rows["AAPL"]["can_manage"] is can_manage_aapl
     assert "added_by_user_id" not in rows["NVDA"]
+
+
+def test_existing_symbol_only_normalises():
+    assert tickers._existing_symbol(" brk b ") == "BRK B"
+    assert tickers._existing_symbol("nvda") == "NVDA"
