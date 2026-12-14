@@ -21,6 +21,11 @@ log = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     # ── Startup ────────────────────────────────────────────────────────────────
     log.info("Starting Kancil Portfolio Manager API")
+    if settings.invite_links_would_point_at_localhost:
+        log.warning(
+            "APP_URL is not set: invites are refused until it is, because their links "
+            "would point at %s", settings.app_url,
+        )
 
     from core.sentiment import get_phrase_matcher, get_sentiment_analyzer, get_spacy_nlp
     from services.pead_service import get_models
