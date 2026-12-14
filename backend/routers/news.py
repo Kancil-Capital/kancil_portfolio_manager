@@ -6,14 +6,13 @@ GET /api/news?ticker=&sentiment=&source=&limit=20&offset=0
 from fastapi import APIRouter, Depends, Query
 
 import db.supabase as db
-from core.authz import get_principal
+from core.authz import require_permission
 from db.models import ArticleWithTickers, NewsResponse
 
 router = APIRouter(
     prefix="/api/news",
     tags=["news"],
-    # get_principal, not just the JWT: it refuses disabled accounts
-    dependencies=[Depends(get_principal)],
+    dependencies=[Depends(require_permission("research.read"))],
 )
 
 

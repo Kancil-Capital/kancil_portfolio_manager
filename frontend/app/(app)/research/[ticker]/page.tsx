@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import { AlertCircle, BarChart2 } from "lucide-react";
 
 import { useTickerData } from "@/hooks/useTickerData";
+import { researchErrorMessage } from "@/lib/apiError";
 import { useSentimentStatus } from "@/hooks/useSentimentStatus";
 import { useScrapeStream } from "@/hooks/useScrapeStream";
 import { useSentimentData } from "@/hooks/useSentimentData";
@@ -123,8 +124,7 @@ function ResearchContent({ ticker }: { ticker: string }) {
 
   if (isLoading) return <ResearchSkeleton />;
   if (error) {
-    const msg = error instanceof Error ? error.message : "Unknown error";
-    return <ErrorState ticker={ticker} message={msg} />;
+    return <ErrorState ticker={ticker} message={researchErrorMessage(error, ticker)} />;
   }
   if (!data) return null;
 
