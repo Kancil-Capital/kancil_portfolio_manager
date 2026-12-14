@@ -5,7 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { supabase } from "@/lib/supabaseClient";
-import { linkErrorMessage, MIN_PASSWORD_LENGTH, parseAuthFragment, passwordProblem } from "@/lib/authLink";
+import {
+  linkErrorMessage,
+  linkUserId,
+  MIN_PASSWORD_LENGTH,
+  otherAccountMessage,
+  parseAuthFragment,
+  passwordProblem,
+} from "@/lib/authLink";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 type State =
@@ -45,6 +52,12 @@ export default function SetPasswordPage() {
         return;
       }
       if (link.kind === "session") {
+        // Never silently replace someone's session with another account's
+        const { data: current } = await supabase.auth.getUser();
+        if (current.user && current.user.id !== linkUserId(link.accessToken)) {
+          if (!cancelled) setState({ step: "problem", message: otherAccountMessage(current.user.email ?? null) });
+          return;
+        }
         const { error: sessionError } = await supabase.auth.setSession({
           access_token: link.accessToken,
           refresh_token: link.refreshToken,

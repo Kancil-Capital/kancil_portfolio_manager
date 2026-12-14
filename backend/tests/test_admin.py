@@ -19,6 +19,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from postgrest.exceptions import APIError
 
 import db.supabase as db
@@ -171,12 +172,23 @@ def test_invite_links_to_the_set_password_page(monkeypatch):
 
 
 def test_invites_are_refused_when_app_url_was_never_set_for_a_remote_supabase(monkeypatch):
-    # The local default would put localhost in every invite email
+    # The local default would put localhost in every invite email. Checked on
+    # set_password_url itself: pointing supabase_url at a remote host during a
+    # request would send the local key (login, JWKS, database) to that host.
     monkeypatch.setattr(settings, "supabase_url", "https://abc.supabase.co")
     monkeypatch.setattr(settings, "app_url", "http://localhost:3000")
+    with pytest.raises(HTTPException) as e:
+        admin.set_password_url()
+    assert e.value.status_code == 503
+    assert "APP_URL" in e.value.detail
+
+
+def test_an_invite_without_a_usable_link_is_refused_before_the_email(monkeypatch):
+    def unset():
+        raise HTTPException(503, "APP_URL isn't set on the server")
+    monkeypatch.setattr(admin, "set_password_url", unset)
     r = _call("POST", "/users", "admin", json={"email": "a@kancil.test"})
     assert r.status_code == 503
-    assert "APP_URL" in r.json()["detail"]
     assert _user("a@kancil.test") is None
 
 

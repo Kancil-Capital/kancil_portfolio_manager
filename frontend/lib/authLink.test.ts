@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { linkErrorMessage, MIN_PASSWORD_LENGTH, parseAuthFragment, passwordProblem } from "@/lib/authLink";
+import {
+  linkErrorMessage,
+  linkUserId,
+  MIN_PASSWORD_LENGTH,
+  otherAccountMessage,
+  parseAuthFragment,
+  passwordProblem,
+} from "@/lib/authLink";
 
 describe("parseAuthFragment", () => {
   test("an invite link's session", () => {
@@ -10,8 +17,15 @@ describe("parseAuthFragment", () => {
   });
 
   test("works without the leading #", () => {
-    expect(parseAuthFragment("access_token=a&refresh_token=r")).toEqual(
-      { kind: "session", accessToken: "a", refreshToken: "r", type: null });
+    expect(parseAuthFragment("access_token=a&refresh_token=r&type=recovery")).toEqual(
+      { kind: "session", accessToken: "a", refreshToken: "r", type: "recovery" });
+  });
+
+  test("a session of any other type, or none, is refused", () => {
+    for (const hash of ["#access_token=a&refresh_token=r", "#access_token=a&refresh_token=r&type=magiclink"]) {
+      expect(parseAuthFragment(hash)).toMatchObject(
+        { kind: "error", message: "This link didn't work. Ask an admin to send you a new invite." });
+    }
   });
 
   test("an expired or reused link", () => {
@@ -43,6 +57,27 @@ describe("parseAuthFragment", () => {
     expect(parseAuthFragment("")).toEqual({ kind: "none" });
     expect(parseAuthFragment("#access_token=a")).toEqual({ kind: "none" });
     expect(parseAuthFragment("#section-2")).toEqual({ kind: "none" });
+  });
+});
+
+describe("linkUserId", () => {
+  const b64url = (o: object) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+  test("reads sub from the token's payload", () => {
+    expect(linkUserId(`h.${b64url({ sub: "user-1", email: "a@b.c" })}.sig`)).toBe("user-1");
+  });
+
+  test("null for anything that isn't a JWT with a sub", () => {
+    expect(linkUserId("not-a-jwt")).toBeNull();
+    expect(linkUserId(`h.${b64url({ email: "a@b.c" })}.sig`)).toBeNull();
+    expect(linkUserId("h.!!!.sig")).toBeNull();
+  });
+});
+
+describe("otherAccountMessage", () => {
+  test("names the signed-in account", () => {
+    expect(otherAccountMessage("pm@kancil.test")).toContain("signed in as pm@kancil.test");
+    expect(otherAccountMessage(null)).toContain("another account");
   });
 });
 

@@ -25,7 +25,7 @@ Full guide: `docs/database_workflow.md`. Database `make` targets need Docker.
 - Preferred: change the local DB in Studio (localhost:54323), then `make db-diff name=<name>` (runs `supabase db diff --schema public`; without that flag Supabase-internal noise like `drop extension "pg_net"` appears). Renames come out as drop + add, so rewrite them as `RENAME` by hand.
 - `make db-reset` rebuilds local from migrations + `seed.sql`. Run it to verify a migration, and after every branch switch (otherwise the diff picks up the other branch's changes).
 - **Pushing migrations to `main` deploys them to production** (`.github/workflows/db-deploy.yml`). Drops are irreversible, so flag them before pushing.
-- Local dev: `.env` holds production values; `.env.local` (backend and frontend) overrides the Supabase URL and keys. `make db-env` / `make use-prod` switch between local and production (they only touch the Supabase variables). Seeded logins (all `@kancil.test`, password in `seed.sql`): `admin@` (CTO/CIO), `pm@` (PM of Alpha), `analyst@` (Alpha), `analyst2@` (Beta), `viewer@` (readonly).
+- Local dev: `.env` holds production values; `.env.local` (backend and frontend) overrides the Supabase URL and keys. `make db-env` / `make use-prod` switch between local and production (they only touch the Supabase variables and `APP_URL`). Seeded logins (all `@kancil.test`, password in `seed.sql`): `admin@` (CTO/CIO), `pm@` (PM of Alpha), `analyst@` (Alpha), `analyst2@` (Beta), `viewer@` (readonly).
 
 ## Gotchas
 

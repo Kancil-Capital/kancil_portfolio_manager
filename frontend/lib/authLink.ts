@@ -39,9 +39,34 @@ export function parseAuthFragment(hash: string): AuthLink {
   const accessToken = params.get("access_token");
   const refreshToken = params.get("refresh_token");
   if (accessToken && refreshToken) {
-    return { kind: "session", accessToken, refreshToken, type: params.get("type") };
+    const type = params.get("type");
+    // Only the links Supabase emails for this page. Anything else could be a
+    // link someone crafted to sign the visitor into their own account.
+    if (!type || !LINK_TYPES.has(type)) {
+      return { kind: "error", code: null, message: FAILED, description: `Unexpected link type: ${type}` };
+    }
+    return { kind: "session", accessToken, refreshToken, type };
   }
   return { kind: "none" };
+}
+
+const LINK_TYPES = new Set(["invite", "recovery"]);
+
+/** The user id (`sub`) in a link's access token, unverified: only used to see
+ * whether the link is for whoever is signed in already. */
+export function linkUserId(accessToken: string): string | null {
+  try {
+    const payload = accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const sub = JSON.parse(atob(payload)).sub;
+    return typeof sub === "string" ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Shown instead of switching accounts when the link is for someone else. */
+export function otherAccountMessage(email: string | null): string {
+  return `You're signed in as ${email ?? "another account"}. Sign out, then open the link in your email again.`;
 }
 
 /** Why this password can't be used, or null if it's fine. */
