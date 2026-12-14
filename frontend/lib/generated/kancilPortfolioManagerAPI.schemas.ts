@@ -8,6 +8,62 @@ export interface AddGroupTickerRequest {
   ticker: string;
 }
 
+export type OverviewMemberRole = typeof OverviewMemberRole[keyof typeof OverviewMemberRole];
+
+
+export const OverviewMemberRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface OverviewMember {
+  user_id: string;
+  email: string | null;
+  role: OverviewMemberRole;
+}
+
+export interface AdminGroup {
+  id: string;
+  slug: string;
+  name: string;
+  members: OverviewMember[];
+}
+
+export type AdminUserRole = typeof AdminUserRole[keyof typeof AdminUserRole];
+
+
+export const AdminUserRole = {
+  admin: 'admin',
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export type AdminUserGroupRole = typeof AdminUserGroupRole[keyof typeof AdminUserGroupRole];
+
+
+export const AdminUserGroupRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface AdminUserGroup {
+  id: string;
+  slug: string;
+  name: string;
+  role: AdminUserGroupRole;
+}
+
+export interface AdminUser {
+  user_id: string;
+  email: string | null;
+  role: AdminUserRole;
+  disabled: boolean;
+  invited: boolean;
+  created_at: string | null;
+  last_sign_in_at: string | null;
+  groups: AdminUserGroup[];
+}
+
 export interface ArticleSummary {
   id: string;
   title: string;
@@ -33,6 +89,22 @@ export interface ArticleWithTickers {
   sentiment_by_ticker?: ArticleWithTickersSentimentByTicker;
 }
 
+export type AuditEntryBefore = { [key: string]: unknown } | null;
+
+export type AuditEntryAfter = { [key: string]: unknown } | null;
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  action: string;
+  actor_email: string | null;
+  db_user: string | null;
+  target_email: string | null;
+  group_name: string | null;
+  before: AuditEntryBefore;
+  after: AuditEntryAfter;
+}
+
 export interface CalendarEvent {
   ticker: string;
   name: string;
@@ -49,6 +121,16 @@ export interface CalendarEvent {
 
 export interface CalendarResponse {
   events: CalendarEvent[];
+}
+
+export interface CreateGroupRequest {
+  /** @pattern ^[a-z0-9][a-z0-9-]{0,39}$ */
+  slug: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
 }
 
 export interface EarningsHistoryItem {
@@ -116,6 +198,28 @@ export interface HTTPValidationError {
   detail?: ValidationError[];
 }
 
+export type InviteUserRequestRole = typeof InviteUserRequestRole[keyof typeof InviteUserRequestRole];
+
+
+export const InviteUserRequestRole = {
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export interface InviteUserRequest {
+  /**
+     * @maxLength 254
+     * @pattern ^[^@\s]+@[^@\s]+\.[^@\s]+$
+     */
+  email: string;
+  role?: InviteUserRequestRole;
+  group_id?: string | null;
+}
+
+export interface InvitedUser {
+  user_id: string;
+}
+
 export interface KeywordCount {
   word: string;
   count: number;
@@ -179,20 +283,6 @@ export interface OHLCVPoint {
   low: number;
   close: number;
   volume: number;
-}
-
-export type OverviewMemberRole = typeof OverviewMemberRole[keyof typeof OverviewMemberRole];
-
-
-export const OverviewMemberRole = {
-  pm: 'pm',
-  analyst: 'analyst',
-} as const;
-
-export interface OverviewMember {
-  user_id: string;
-  email: string | null;
-  role: OverviewMemberRole;
 }
 
 export interface OverviewTeam {
@@ -260,6 +350,14 @@ export interface PriceData {
   technicals: Technicals;
 }
 
+export interface RenameGroupRequest {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+}
+
 export interface ScatterPoint {
   sentiment: number;
   next_day_return: number;
@@ -300,6 +398,30 @@ export interface SentimentStatus {
   ready: boolean;
   article_count: number;
   estimated_seconds_remaining: number | null;
+}
+
+export type SetMemberRequestRole = typeof SetMemberRequestRole[keyof typeof SetMemberRequestRole];
+
+
+export const SetMemberRequestRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface SetMemberRequest {
+  role: SetMemberRequestRole;
+}
+
+export type SetRoleRequestRole = typeof SetRoleRequestRole[keyof typeof SetRoleRequestRole];
+
+
+export const SetRoleRequestRole = {
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export interface SetRoleRequest {
+  role: SetRoleRequestRole;
 }
 
 export interface TickerDeepDive {
@@ -372,6 +494,15 @@ limit?: number;
  * @minimum 0
  */
 offset?: number;
+};
+
+export type ListAuditLogParams = {
+/**
+ * @minimum 1
+ * @maximum 500
+ */
+limit?: number;
+before?: number | null;
 };
 
 export type HealthApiHealthGet200 = { [key: string]: unknown };

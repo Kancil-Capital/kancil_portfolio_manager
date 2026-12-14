@@ -19,7 +19,7 @@ import services.pead_service as pead_service
 import services.sentiment_service as sentiment_service
 from core import ticker_cache
 from core.auth import get_current_user, verify_token
-from core.authz import load_principal
+from core.authz import get_principal, load_principal
 from db.models import ArticleSummary, SentimentData, SentimentStatus, TickerDeepDive
 from workers.scheduler import trigger_ondemand_scrape
 
@@ -69,7 +69,8 @@ def _get_or_create_ticker(ticker: str, added_by: str | None = None) -> dict:
     }
 
 
-@router.get("/{ticker}", response_model=TickerDeepDive, operation_id="getResearch")
+@router.get("/{ticker}", response_model=TickerDeepDive, operation_id="getResearch",
+            dependencies=[Depends(get_principal)])  # refuses disabled accounts
 def get_research(ticker: str, user: dict = Depends(get_current_user)):
     ticker = ticker.upper()
 
@@ -149,7 +150,7 @@ def get_research(ticker: str, user: dict = Depends(get_current_user)):
     "/{ticker}/sentiment",
     response_model=SentimentData,
     operation_id="getTickerSentiment",
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_principal)],
 )
 def get_ticker_sentiment(
     ticker: str,
@@ -167,7 +168,7 @@ def get_ticker_sentiment(
     "/{ticker}/sentiment-status",
     response_model=SentimentStatus,
     operation_id="getSentimentStatus",
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_principal)],
 )
 def get_sentiment_status(ticker: str):
     ticker = ticker.upper()
@@ -191,8 +192,8 @@ def get_sentiment_status(ticker: str):
 
 # ── WebSocket scrape stream ────────────────────────────────────────────────────
 
-# The router has a global Depends(get_current_user) which does not apply to
-# WebSocket routes (FastAPI skips non-HTTP dependencies on WS endpoints).
+# The HTTP routes check the caller with Depends(get_principal), which can't run
+# on a WebSocket (no Authorization header).
 # The client authenticates in its first message instead. The token isn't put in
 # the URL, because URLs (query string included) end up in access logs.
 

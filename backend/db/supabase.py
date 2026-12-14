@@ -7,6 +7,7 @@ import logging
 from datetime import datetime
 
 from postgrest import SyncPostgrestClient
+from supabase_auth.errors import AuthApiError
 
 from core.config import settings
 from supabase import Client, create_client
@@ -388,3 +389,69 @@ def list_all_group_tickers(access_token: str) -> list[dict]:
         ) or []
     finally:
         client.session.close()
+
+
+# ── Admin console (all service_role; routers/admin.py checks permissions first,
+#    and the authz_* write functions check them again) ───────────────────────────
+
+def _rpc(name: str, params: dict):
+    return get_client().rpc(name, params).execute().data
+
+
+def list_users() -> list[dict]:
+    return _rpc("authz_list_users", {}) or []
+
+
+def list_audit(limit: int = 100, before: int | None = None) -> list[dict]:
+    return _rpc("authz_list_audit", {"p_limit": limit, "p_before": before}) or []
+
+
+def set_role(actor: str, target: str, role: str) -> None:
+    _rpc("authz_set_role", {"p_actor": actor, "p_target": target, "p_role": role})
+
+
+def set_membership(actor: str, group: str, target: str, role: str | None) -> None:
+    _rpc("authz_set_membership",
+         {"p_actor": actor, "p_group": group, "p_target": target, "p_role": role})
+
+
+def create_group(actor: str, slug: str, name: str) -> str:
+    return _rpc("authz_create_group", {"p_actor": actor, "p_slug": slug, "p_name": name})
+
+
+def rename_group(actor: str, group: str, name: str) -> None:
+    _rpc("authz_rename_group", {"p_actor": actor, "p_group": group, "p_name": name})
+
+
+def delete_group(actor: str, group: str) -> None:
+    _rpc("authz_delete_group", {"p_actor": actor, "p_group": group})
+
+
+def record_account_action(actor: str, action: str, target: str, detail: dict | None) -> None:
+    _rpc("authz_record",
+         {"p_actor": actor, "p_action": action, "p_target": target, "p_detail": detail})
+
+
+def invite_user(email: str) -> str:
+    """Send a Supabase Auth invite; returns the new user's id."""
+    return str(get_client().auth.admin.invite_user_by_email(email).user.id)
+
+
+def delete_auth_user(user_id: str) -> None:
+    get_client().auth.admin.delete_user(user_id)
+
+
+def user_exists(user_id: str) -> bool:
+    try:
+        return get_client().auth.admin.get_user_by_id(user_id).user is not None
+    except AuthApiError as e:
+        if e.status == 404 or e.code == "user_not_found":
+            return False
+        raise
+
+
+def set_banned(user_id: str, banned: bool) -> None:
+    # ~100 years; "none" lifts the ban
+    get_client().auth.admin.update_user_by_id(
+        user_id, {"ban_duration": "876000h" if banned else "none"}
+    )
