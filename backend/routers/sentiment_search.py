@@ -5,7 +5,8 @@ GET /api/sentiment/search?q=&days=30&min_confidence=0.25 — keyword search over
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from postgrest.exceptions import APIError
 from pydantic import BeforeValidator, StringConstraints
 
 import services.sentiment_service as sentiment_service
@@ -31,4 +32,10 @@ def search_sentiment_keyword(
     days: Annotated[WindowDays, Query(description="Window in days")] = 30,
     min_confidence: Annotated[float, Query(ge=0.0, le=1.0)] = 0.25,
 ):
-    return sentiment_service.search_keyword(q, days, min_confidence)
+    try:
+        return sentiment_service.search_keyword(q, days, min_confidence)
+    except APIError as e:
+        # search_sentiment refuses a q made only of exclusions (e.g. "-recall")
+        if e.code != "22023":
+            raise
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, e.message) from None
