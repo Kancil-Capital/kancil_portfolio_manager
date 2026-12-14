@@ -85,3 +85,11 @@ def get_current_user(
         )
     except jwt.PyJWTError:
         raise credentials_exception
+
+
+def get_bearer_token(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+) -> str:
+    """The raw access token, for queries the database should run as the user.
+    Pair it with get_current_user (or an authz dependency), which verifies it."""
+    return credentials.credentials

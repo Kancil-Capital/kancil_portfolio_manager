@@ -4,6 +4,10 @@
  * Kancil Portfolio Manager API
  * OpenAPI spec version: 0.1.0
  */
+export interface AddGroupTickerRequest {
+  ticker: string;
+}
+
 /**
  * ticker: a tracked ticker; sector/region: a model label; other: anything else, including untracked tickers
  */
@@ -88,6 +92,15 @@ export interface EarningsHistoryItem {
   eps_surprise: number | null;
   sue: number | null;
   beat: boolean;
+}
+
+export interface GroupTicker {
+  ticker: string;
+  name: string;
+  added_by: string | null;
+  added_by_user_id: string | null;
+  added_at: string;
+  sentiment_ready: boolean;
 }
 
 export type ValidationErrorCtx = { [key: string]: unknown };
@@ -202,6 +215,39 @@ export interface LagCorrelation {
   p_value: number;
   /** Adjusted p-value is below the backend's significance level */
   significant: boolean;
+}
+
+export type MeRole = typeof MeRole[keyof typeof MeRole];
+
+
+export const MeRole = {
+  admin: 'admin',
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export type MeGroupRole = typeof MeGroupRole[keyof typeof MeGroupRole];
+
+
+export const MeGroupRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface MeGroup {
+  id: string;
+  slug: string;
+  name: string;
+  role: MeGroupRole;
+  permissions: string[];
+}
+
+export interface Me {
+  user_id: string;
+  email: string | null;
+  role: MeRole;
+  groups: MeGroup[];
+  permissions: string[];
 }
 
 export interface NewsResponse {

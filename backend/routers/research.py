@@ -19,6 +19,7 @@ import services.pead_service as pead_service
 import services.sentiment_service as sentiment_service
 from core import ticker_cache
 from core.auth import get_current_user, verify_token
+from core.authz import load_principal
 from db.models import ArticleSummary, SentimentData, SentimentStatus, TickerDeepDive
 from workers.scheduler import trigger_ondemand_scrape
 
@@ -245,7 +246,19 @@ async def scrape_stream(websocket: WebSocket, ticker: str):
     await websocket.accept()
     ticker = ticker.upper()
 
-    if await _authenticate(websocket) is None:
+    claims = await _authenticate(websocket)
+    if claims is None:
+        return
+
+    try:
+        principal = await asyncio.to_thread(load_principal, claims)
+    except HTTPException as e:
+        await websocket.send_json({"stage": "error", "detail": e.detail})
+        await websocket.close(code=4001 if e.status_code == 401 else 1011)
+        return
+    if not principal.has("research.read"):
+        await websocket.send_json({"stage": "error", "detail": "Missing permission: research.read"})
+        await websocket.close(code=4003)
         return
 
     # If ticker is already ready, there's nothing to stream

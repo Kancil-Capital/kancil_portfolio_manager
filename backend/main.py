@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import db.supabase as db
 from core import ticker_cache
 from core.config import settings
-from routers import calendar, news, research, sentiment_search, tickers
+from routers import calendar, groups, me, news, research, sentiment_search, tickers
 from workers.scheduler import start_scheduler, stop_scheduler
 
 logging.basicConfig(
@@ -64,6 +64,8 @@ app.include_router(calendar.router)
 app.include_router(news.router)
 app.include_router(tickers.router)
 app.include_router(sentiment_search.router)
+app.include_router(me.router)
+app.include_router(groups.router)
 
 
 @app.get("/api/health")
