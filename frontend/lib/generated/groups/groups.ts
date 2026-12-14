@@ -18,6 +18,7 @@ import type {
 
 import type {
   AddGroupTickerRequest,
+  GroupDashboard,
   GroupTicker,
   HTTPValidationError
 } from '../kancilPortfolioManagerAPI.schemas';
@@ -172,6 +173,73 @@ export const useAddGroupTicker = <TError = HTTPValidationError>(
   }
 }
 /**
+ * @summary Get Group Dashboard
+ */
+export type getGroupDashboardResponse200 = {
+  data: GroupDashboard
+  status: 200
+}
+
+export type getGroupDashboardResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getGroupDashboardResponseSuccess = (getGroupDashboardResponse200) & {
+  headers: Headers;
+};
+export type getGroupDashboardResponseError = (getGroupDashboardResponse422) & {
+  headers: Headers;
+};
+
+export type getGroupDashboardResponse = (getGroupDashboardResponseSuccess | getGroupDashboardResponseError)
+
+export const getGetGroupDashboardUrl = (groupId: string,) => {
+
+
+
+
+  return `/api/groups/${groupId}/dashboard`
+}
+
+export const getGroupDashboard = async (groupId: string, options?: RequestInit): Promise<getGroupDashboardResponse> => {
+
+  return fetcher<getGroupDashboardResponse>(getGetGroupDashboardUrl(groupId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+export const getGetGroupDashboardKey = (groupId: string,) => [`/api/groups/${groupId}/dashboard`] as const;
+
+export type GetGroupDashboardQueryResult = NonNullable<Awaited<ReturnType<typeof getGroupDashboard>>>
+
+/**
+ * @summary Get Group Dashboard
+ */
+export const useGetGroupDashboard = <TError = HTTPValidationError>(
+  groupId: string, options?: { swr?:SWRConfiguration<Awaited<ReturnType<typeof getGroupDashboard>>, TError> & { swrKey?: Key, enabled?: boolean }, request?: SecondParameter<typeof fetcher> }
+) => {
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const isEnabled = swrOptions?.enabled !== false && !!(groupId)
+  const swrKey = swrOptions?.swrKey ?? (() => isEnabled ? getGetGroupDashboardKey(groupId) : null);
+  const swrFn = () => getGroupDashboard(groupId, requestOptions)
+
+  const query = useSwr<Awaited<ReturnType<typeof swrFn>>, TError>(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+/**
  * @summary Remove Group Ticker
  */
 export type removeGroupTickerResponse204 = {
@@ -240,6 +308,85 @@ export const useRemoveGroupTicker = <TError = HTTPValidationError>(
 
   const swrKey = swrOptions?.swrKey ?? getRemoveGroupTickerMutationKey(groupId,ticker);
   const swrFn = getRemoveGroupTickerMutationFetcher(groupId,ticker, requestOptions);
+
+  const query = useSWRMutation(swrKey, swrFn, swrOptions)
+
+  return {
+    swrKey,
+    ...query
+  }
+}
+/**
+ * Undo a remove: put the ticker back as it was, if it was removed in the last
+few minutes and nobody has added it again.
+ * @summary Restore Group Ticker
+ */
+export type restoreGroupTickerResponse201 = {
+  data: GroupTicker
+  status: 201
+}
+
+export type restoreGroupTickerResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type restoreGroupTickerResponseSuccess = (restoreGroupTickerResponse201) & {
+  headers: Headers;
+};
+export type restoreGroupTickerResponseError = (restoreGroupTickerResponse422) & {
+  headers: Headers;
+};
+
+export type restoreGroupTickerResponse = (restoreGroupTickerResponseSuccess | restoreGroupTickerResponseError)
+
+export const getRestoreGroupTickerUrl = (groupId: string,
+    ticker: string,) => {
+
+
+
+
+  return `/api/groups/${groupId}/tickers/${ticker}/restore`
+}
+
+export const restoreGroupTicker = async (groupId: string,
+    ticker: string, options?: RequestInit): Promise<restoreGroupTickerResponse> => {
+
+  return fetcher<restoreGroupTickerResponse>(getRestoreGroupTickerUrl(groupId,ticker),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getRestoreGroupTickerMutationFetcher = (groupId: string,
+    ticker: string, options?: SecondParameter<typeof fetcher>) => {
+  return (_: Key, __: { arg: Arguments }) => {
+    return restoreGroupTicker(groupId, ticker, options);
+  }
+}
+export const getRestoreGroupTickerMutationKey = (groupId: string,
+    ticker: string,) => [`/api/groups/${groupId}/tickers/${ticker}/restore`] as const;
+
+export type RestoreGroupTickerMutationResult = NonNullable<Awaited<ReturnType<typeof restoreGroupTicker>>>
+
+/**
+ * @summary Restore Group Ticker
+ */
+export const useRestoreGroupTicker = <TError = HTTPValidationError>(
+  groupId: string,
+    ticker: string, options?: { swr?:SWRMutationConfiguration<Awaited<ReturnType<typeof restoreGroupTicker>>, TError, Key, Arguments, Awaited<ReturnType<typeof restoreGroupTicker>>> & { swrKey?: string }, request?: SecondParameter<typeof fetcher>}
+) => {
+
+  const {swr: swrOptions, request: requestOptions} = options ?? {}
+
+  const swrKey = swrOptions?.swrKey ?? getRestoreGroupTickerMutationKey(groupId,ticker);
+  const swrFn = getRestoreGroupTickerMutationFetcher(groupId,ticker, requestOptions);
 
   const query = useSWRMutation(swrKey, swrFn, swrOptions)
 
