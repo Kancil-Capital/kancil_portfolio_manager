@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Trash2 } from "lucide-react";
+import { Eye, Trash2 } from "lucide-react";
 
 import { useMe } from "@/hooks/useMe";
 import { hasGroupPermission, hasPermission } from "@/lib/access";
@@ -26,11 +27,11 @@ import {
   removeGroupTicker,
   restoreGroupTicker,
   useGetGroupDashboard,
+  useListGroups,
 } from "@/lib/generated/groups/groups";
-import type { GroupDashboardTicker, MeGroup } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
+import type { GroupDashboardTicker } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 import { PageSkeleton } from "@/components/access/RequirePermission";
 import { AccessCheckFailed, Forbidden } from "@/components/access/Forbidden";
-import { ComingSoon } from "@/components/access/ComingSoon";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 const mono = { fontFamily: "var(--font-jetbrains-mono)" };
@@ -39,7 +40,8 @@ const muted = { color: "#9ca3af" };
 const tone = (v: number | null) =>
   v === null ? "#9ca3af" : v > 0 ? "#34d399" : v < 0 ? "#f87171" : "#d1d5db";
 
-/** A team's dashboard. PMs and analysts both edit the list; the backend checks. */
+/** A team's dashboard. PMs and analysts both edit the list; admins see any
+ * team read-only (View-as). The backend enforces both. */
 export default function GroupPage() {
   const { slug } = useParams<{ slug: string }>();
   const { me, isLoading, error } = useMe();
@@ -48,24 +50,36 @@ export default function GroupPage() {
   if (error || !me) return <AccessCheckFailed />;
 
   const group = me.groups.find((g) => g.slug === slug);
-  if (!group) {
-    if (!hasPermission(me, "groups.read_all")) return <Forbidden />;
+  if (group) {
     return (
-      <ComingSoon
-        title={`Team ${slug}`}
-        detail="Read-only View-as for any team opens from the fund overview, built in the CIO overview PR (#10)."
+      <GroupDashboard
+        group={group}
+        canEdit={hasGroupPermission(me, group.id, "group.watchlist.edit")}
       />
     );
   }
-  return (
-    <GroupDashboard
-      group={group}
-      canEdit={hasGroupPermission(me, group.id, "group.watchlist.edit")}
-    />
-  );
+  if (hasPermission(me, "groups.read_all")) return <ViewAs slug={slug} />;
+  return <Forbidden />;
 }
 
-function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }) {
+/** Read-only View-as for a team the user isn't in (groups.read_all). No role to
+ * pick: viewing someone else's team is always read-only (CTO, 22 Nov). */
+function ViewAs({ slug }: { slug: string }) {
+  // Just the team list (same groups.read_all as the page), not the fund overview
+  // with its market data
+  const { data, error, isLoading } = useListGroups({ swr: { revalidateOnFocus: false } });
+  if (isLoading) return <PageSkeleton />;
+  if (error) return isForbidden(error) ? <Forbidden /> : <AccessCheckFailed />;
+  const team = data?.status === 200 ? data.data.find((g) => g.slug === slug) : undefined;
+  if (!team) {
+    return <Forbidden title="No team with that name" detail="It may have been renamed or removed. Pick a team from the fund overview." />;
+  }
+  return <GroupDashboard group={team} canEdit={false} viewAs />;
+}
+
+type GroupRef = { id: string; name: string };
+
+function GroupDashboard({ group, canEdit, viewAs = false }: { group: GroupRef; canEdit: boolean; viewAs?: boolean }) {
   // The server caches market data for 15 minutes, so that's how often it's worth asking
   const { data, error, isLoading, mutate } = useGetGroupDashboard(group.id, {
     swr: { revalidateOnFocus: false, refreshInterval: REFRESH_MS },
@@ -137,6 +151,26 @@ function GroupDashboard({ group, canEdit }: { group: MeGroup; canEdit: boolean }
 
   return (
     <div className="flex flex-col gap-6">
+      {viewAs && (
+        <div
+          role="note"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border py-2 pl-4 pr-2 text-sm"
+          style={{ background: "#78350f", borderColor: "#f59e0b", color: "#fef3c7" }}
+        >
+          <span className="flex items-center gap-2">
+            <Eye size={16} aria-hidden="true" />
+            Viewing Team {group.name}, read-only. Edit controls are hidden and the server refuses changes.
+          </span>
+          <Link
+            href="/overview"
+            className="flex h-10 items-center rounded-md border px-3"
+            style={{ borderColor: "#fcd34d", color: "#fef3c7" }}
+          >
+            Back to overview
+          </Link>
+        </div>
+      )}
+
       <header className="flex flex-col gap-1">
         <span className="text-xs uppercase tracking-widest" style={muted}>
           Team {group.name}
