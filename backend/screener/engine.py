@@ -45,6 +45,8 @@ def format_value(value: float, unit: str) -> str:
         return f"{value * 100:+.1f}pp"
     if unit == "x":
         return f"{value:.1f}x"
+    if unit == "num":
+        return f"{value:.2f}"
     if unit == "years":
         return f"{value:.1f} yrs"
     if unit == "flag":

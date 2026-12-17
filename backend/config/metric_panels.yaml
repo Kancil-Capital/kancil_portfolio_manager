@@ -1,0 +1,109 @@
+# Inspector text and editing ranges for each screener metric, owned by the
+# investment team. The definition, philosophy and limitations live with the
+# formula in screener/metrics.py; this file adds the rest of the panel:
+#   interpretation    what high and low values mean, and how that varies
+#   false_exclusions  attractive companies a tight threshold might remove
+#   slider            [min, max, step] for the threshold slider on the page
+#   default           op and threshold used when a filter is added on the page
+# Ratios are fractions (0.15 = 15%); money is USD.
+
+market_cap_usd:
+  interpretation: Higher means larger and usually easier to trade.
+  false_exclusions: Small, fast-growing or recently re-rated companies.
+  slider: [0, 2.0e+10, 5.0e+8]
+  default: {op: ">=", threshold: 1.0e+9}
+adv_usd_3m:
+  interpretation: Higher means more liquid. UK mid-caps trade less than US peers of the same size.
+  false_exclusions: Liquid-enough smaller names just under the threshold.
+  slider: [0, 5.0e+7, 1.0e+6]
+  default: {op: ">=", threshold: 5.0e+6}
+listing_active:
+  interpretation: Active means tradable.
+  false_exclusions: Companies briefly suspended for administrative reasons.
+  slider: [0, 1, 1]
+  default: {op: ">=", threshold: 1}
+years_listed:
+  interpretation: Higher means more history to judge the business through different conditions.
+  false_exclusions: Spin-offs and recent IPOs, which are often mispriced and worth a look.
+  slider: [0, 10, 0.5]
+  default: {op: ">=", threshold: 1.5}
+reporting_periods:
+  interpretation: More reports make multi-year metrics more reliable. Yahoo returns about four years at most.
+  false_exclusions: Newly listed companies and spin-offs.
+  slider: [1, 5, 1]
+  default: {op: ">=", threshold: 3}
+data_completeness:
+  interpretation: Higher means fewer UNKNOWN results. Low completeness often reflects the provider, not the company.
+  false_exclusions: Companies Yahoo covers poorly, especially UK small caps.
+  slider: [0.5, 1, 0.05]
+  default: {op: ">=", threshold: 0.8}
+roic:
+  interpretation: Higher means more efficient use of capital. Compare within the industry.
+  false_exclusions: Capital-intensive businesses early in a build-out, and turnarounds.
+  slider: [0, 0.3, 0.01]
+  default: {op: ">=", threshold: 0.12}
+roe:
+  interpretation: Higher is generally better, but compare within the industry and read with debt/equity.
+  false_exclusions: Capital-intensive businesses with good economics, heavy reinvestors and turnarounds.
+  slider: [-0.1, 0.3, 0.01]
+  default: {op: ">=", threshold: 0.12}
+debt_to_equity:
+  interpretation: Lower means more conservatively financed. Midstream carries structurally higher debt.
+  false_exclusions: Midstream and infrastructure companies with long-term contracted cash flows.
+  slider: [0, 3, 0.1]
+  default: {op: "<=", threshold: 1.0}
+interest_cover:
+  interpretation: Higher is safer. Below about 2x is a warning sign.
+  false_exclusions: Companies mid-build-out whose earnings haven't arrived yet.
+  slider: [0, 30, 1]
+  default: {op: ">=", threshold: 3}
+ev_ebitda:
+  interpretation: Lower is cheaper. Compare within an industry; midstream trades higher than E&P.
+  false_exclusions: Stable, contracted businesses that rarely look cheap.
+  slider: [0, 20, 0.5]
+  default: {op: "<=", threshold: 6}
+fcf_yield:
+  interpretation: Higher means more cash per dollar of market value. One year of FCF is lumpy.
+  false_exclusions: Companies investing heavily now for future output, such as renewables build-outs.
+  slider: [-0.05, 0.2, 0.005]
+  default: {op: ">=", threshold: 0.08}
+pb:
+  interpretation: Lower is cheaper relative to book assets. Asset-light firms always look expensive.
+  false_exclusions: Asset-light service companies and firms with recently written-down assets.
+  slider: [0.5, 5, 0.1]
+  default: {op: "<=", threshold: 1.5}
+pe:
+  interpretation: Lower looks cheaper, but in cyclicals the reading flips at the profit peak.
+  false_exclusions: Cyclical companies at a profit trough that may be the better buy.
+  slider: [3, 40, 1]
+  default: {op: "<=", threshold: 12}
+revenue_cagr_3y:
+  interpretation: Higher means faster growth. In energy, revenue follows commodity prices.
+  false_exclusions: Mature, cash-generative companies and stable dividend payers.
+  slider: [-0.1, 0.4, 0.01]
+  default: {op: ">=", threshold: 0.1}
+eps_growth:
+  interpretation: Higher means faster earnings growth; noisy year to year and flattered by buybacks.
+  false_exclusions: Companies reinvesting through a temporary earnings dip.
+  slider: [-0.4, 0.6, 0.05]
+  default: {op: ">=", threshold: 0}
+operating_margin:
+  interpretation: Higher means more profit per dollar of sales. Refining margins are structurally thin.
+  false_exclusions: Early-stage companies scaling up.
+  slider: [-0.1, 0.5, 0.01]
+  default: {op: ">=", threshold: 0}
+operating_margin_change:
+  interpretation: Positive means margins are improving. In energy this may be cyclical rather than self-help.
+  false_exclusions: Recoveries where margins dipped again briefly.
+  slider: [-0.05, 0.1, 0.005]
+  default: {op: ">=", threshold: 0.02}
+fcf_growth:
+  interpretation: Positive means cash generation is improving. Very lumpy; one capex decision can swing it.
+  false_exclusions: Companies in a heavy, temporary investment phase.
+  slider: [-0.5, 0.6, 0.05]
+  default: {op: ">=", threshold: 0.1}
+momentum_12_1:
+  interpretation: Higher means stronger, steadier momentum over the past year.
+  false_exclusions: Out-of-favour companies about to recover.
+  slider: [-1, 1.5, 0.05]
+  default: {op: ">=", threshold: 0}

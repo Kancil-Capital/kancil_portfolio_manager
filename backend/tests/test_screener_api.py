@@ -30,7 +30,14 @@ def test_definitions_include_filters_pathways_and_panel_text():
     assert body["theme"] == "Energy" and body["regions"] == ["us", "gb"]
     assert {p["id"] for p in body["pathways"]} == {"quality", "value", "growth", "turnaround"}
     roic = next(m for m in body["metrics"] if m["key"] == "roic")
-    assert roic["unit"] == "pct" and roic["definition"]
+    assert roic["unit"] == "pct" and roic["definition"] and roic["false_exclusions"]
+    assert roic["slider"] == [0, 0.3, 0.01] and roic["default_op"] == ">="
+
+
+def test_a_metric_without_a_panel_still_gets_a_definition(monkeypatch):
+    monkeypatch.setattr(screener, "get_panels", lambda: {})
+    r = call("GET", "/api/screener/definitions", "viewer")
+    assert r.status_code == 200 and r.json()["metrics"][0]["interpretation"] == ""
 
 
 def test_results_run_the_pipeline_for_the_current_config(monkeypatch):
