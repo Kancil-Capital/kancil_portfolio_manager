@@ -5,6 +5,8 @@
 # A filter: metric (key in screener/metrics.py), op (>=, <=, between), threshold
 # (or by_region: {us: .., gb: ..}), mode (hard excludes, soft flags, desc only
 # displays) and missing (what an UNKNOWN does: exclude, flag or ignore).
+# A pathway shortlists a company when every enabled hard condition passes; a hard
+# condition with no data blocks it under missing: exclude, or flags it under flag.
 # Ratios are fractions: 0.15 means 15%.
 
 cycle: 2026-C1
@@ -38,9 +40,10 @@ eligibility:
 pathways:
   - id: quality
     label: Quality compounders
+    thesis: Durable, profitable, conservatively financed businesses compound value over time.
     risk: Overpaying for safety
     conditions:
-      - {id: roic, metric: roic, threshold: 0.15, mode: hard,
+      - {id: roic, metric: roic, threshold: 0.15, mode: hard, missing: exclude,
          rationale: "High returns on invested capital suggest a durable advantage.",
          limitations: "Depressed by recent large investments that have not paid off yet."}
       - {id: roe, metric: roe, threshold: 0.15, mode: soft,
@@ -50,13 +53,14 @@ pathways:
 
   - id: value
     label: Value opportunities
+    thesis: The market is too pessimistic about the company's cash flows.
     risk: Value traps
     conditions:
       # between 0 and 5: a negative EV/EBITDA means negative EBITDA, not cheapness
-      - {id: ev_ebitda, metric: ev_ebitda, op: between, threshold: [0, 5], mode: hard,
+      - {id: ev_ebitda, metric: ev_ebitda, op: between, threshold: [0, 5], mode: hard, missing: exclude,
          rationale: "Cheap relative to operating earnings, before capital structure.",
          limitations: "In cyclicals EBITDA peaks with the cycle, so it looks cheapest at the top."}
-      - {id: fcf_yield, metric: fcf_yield, threshold: 0.10, mode: hard,
+      - {id: fcf_yield, metric: fcf_yield, threshold: 0.10, mode: hard, missing: exclude,
          rationale: "Cash the business generates relative to its price."}
       - {id: interest_cover, metric: interest_cover, threshold: 3, mode: soft,
          rationale: "Guards against value traps that cannot service their debt."}
@@ -66,9 +70,10 @@ pathways:
 
   - id: growth
     label: Growth opportunities
+    thesis: Sales and earnings will keep growing faster than the market expects.
     risk: Growth already priced in
     conditions:
-      - {id: revenue_cagr, metric: revenue_cagr_3y, threshold: 0.15, mode: hard,
+      - {id: revenue_cagr, metric: revenue_cagr_3y, threshold: 0.15, mode: hard, missing: exclude,
          rationale: "Sustained revenue growth over three years.",
          limitations: "Revenue growth may not turn into free cash flow."}
       - {id: eps_growth, metric: eps_growth, threshold: 0, mode: soft}
@@ -76,10 +81,11 @@ pathways:
 
   - id: turnaround
     label: Turnaround candidates
+    thesis: Profitability and cash flow are recovering faster than the market has noticed.
     risk: Recovery stalls
     conditions:
-      - {id: margin_change, metric: operating_margin_change, threshold: 0.03, mode: hard,
+      - {id: margin_change, metric: operating_margin_change, threshold: 0.03, mode: hard, missing: exclude,
          rationale: "Operating margin up at least 3 percentage points year on year."}
-      - {id: fcf_growth, metric: fcf_growth, threshold: 0.15, mode: hard,
+      - {id: fcf_growth, metric: fcf_growth, threshold: 0.15, mode: hard, missing: exclude,
          rationale: "Free cash flow up at least 15% year on year."}
       - {id: interest_cover, metric: interest_cover, threshold: 2, mode: soft}

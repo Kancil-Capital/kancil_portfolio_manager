@@ -3,6 +3,7 @@ Screener pipeline: every filter runs on every company, hard fails exclude, soft 
 flag, and pathways are AND within / OR across. The DB and prices are faked.
 """
 
+import threading
 from datetime import date
 
 import pytest
@@ -58,28 +59,39 @@ def test_soft_stage_2_fail_flags_but_stays_eligible():
     assert r.stage2_status == "flagged" and r.eligible and r.shortlisted
 
 
-def test_unknown_hard_pathway_condition_is_undetermined_not_failed():
-    c = company("NOSNAP", snapshot=False)
-    r = screen(c)["NOSNAP"]
+def test_unknown_hard_pathway_condition_blocks_under_exclude():
+    r = screen(company("NOSNAP", snapshot=False))["NOSNAP"]
     quality = next(p for p in r.pathways if p.id == "quality")
-    assert quality.status == "undetermined"
     roic = next(x for x in quality.results if x.metric == "roic")
     assert roic.outcome == "UNKNOWN" and roic.reason == "ROIC unknown: statements not scraped yet"
-    assert not r.shortlisted
+    assert quality.status == "not_member" and not r.shortlisted
+
+
+def test_disabled_filters_and_pathways_are_evaluated_but_never_act():
+    raw = CONFIG.model_dump()
+    raw["eligibility"][0]["enabled"] = False  # market cap off: the small company is investable
+    raw["pathways"][0]["enabled"] = False  # quality off
+    r = pipeline.screen_company(pipeline.ScreenerConfig.model_validate(raw),
+                                company("SMALL", cap=5e8))
+    cap = r.stage1[0]
+    assert (cap.outcome, cap.effect, cap.enabled) == ("FAIL", "none", False)
+    assert r.stage1_status == "pass"
+    assert {p.id: p.status for p in r.pathways}["quality"] == "off"
 
 
 @pytest.mark.parametrize("results, status", [
     ([("hard", "PASS", "none"), ("soft", "FAIL", "flag")], "member"),
     ([("hard", "PASS", "none"), ("hard", "FAIL", "exclude")], "not_member"),
-    ([("hard", "PASS", "none"), ("hard", "UNKNOWN", "flag")], "undetermined"),
+    ([("hard", "PASS", "none"), ("hard", "UNKNOWN", "flag")], "member"),  # qualifies, flagged
     ([("hard", "UNKNOWN", "exclude")], "not_member"),
-    ([("hard", "UNKNOWN", "none")], "member"),  # missing: ignore
+    ([("soft", "PASS", "none")], "not_member"),  # no hard condition: shortlists nobody
 ])
 def test_pathway_status(results, status):
     rs = [pipeline.FilterResult(filter_id="x", metric="m", label="M", value=None, op=">=",
                                 threshold=1, mode=m, outcome=o, effect=e, reason="")
           for m, o, e in results]
     assert pipeline.pathway_status(rs) == status
+    assert pipeline.pathway_status(rs, enabled=False) == "off"
 
 
 def test_missing_reason_distinguishes_short_history():
@@ -88,6 +100,14 @@ def test_missing_reason_distinguishes_short_history():
     assert reason("fcf_growth", company("T", periods=1)) == "needs 2 annual reports, has 1"
     assert reason("fcf_growth", three) == "missing from Yahoo's data"  # two would do
     assert reason("market_cap_usd", company("T", snapshot=False)) == "missing from Yahoo's data"
+
+
+def test_missing_reason_for_a_debt_free_company():
+    c = company("T")
+    assert pipeline.missing_reason("interest_cover", c) == "missing from Yahoo's data"
+    c.snapshot["statements"]["income"][YEARS[0]] = {"EBIT": 1.0}
+    c.snapshot["statements"]["balance"][YEARS[0]] = {"Total Debt": 0.0}
+    assert pipeline.missing_reason("interest_cover", c) == "no interest to cover"
 
 
 def test_funnel_counts():
@@ -109,5 +129,42 @@ def test_load_companies_and_result_cache(monkeypatch):
     pipeline.invalidate_cache()
     first = pipeline.get_results(CONFIG)
     assert pipeline.get_results(CONFIG) is first
+
+    edited = CONFIG.model_copy(update={"pathways": CONFIG.pathways[:1]})
+    loads = []
+    monkeypatch.setattr(pipeline, "load_companies", lambda cycle: loads.append(cycle) or ([], None))
+    assert pipeline.get_results(edited) is not first and loads == []  # data reused, new run
+
     pipeline.invalidate_cache()
-    assert pipeline.get_results(CONFIG) is not first
+    assert pipeline.get_results(CONFIG) is not first and loads == ["2026-C1"]
+
+
+def test_every_registered_metric_is_reported_even_if_no_filter_uses_it():
+    r = screen(company("A"))["A"]
+    assert "momentum_12_1" in r.metrics and set(r.metrics) == set(pipeline.REGISTRY)
+
+
+def test_a_cold_load_does_not_block_a_cached_cycle_and_loads_once(monkeypatch):
+    pipeline.invalidate_cache()
+    gate, loads = threading.Event(), []
+
+    def load(cycle):
+        loads.append(cycle)
+        if cycle == "slow":
+            gate.wait(5)
+        return [company("A")], None
+    monkeypatch.setattr(pipeline, "load_companies", load)
+    pipeline.get_results(CONFIG)  # warm 2026-C1
+
+    slow = CONFIG.model_copy(update={"cycle": "slow"})
+    threads = [threading.Thread(target=pipeline.get_results, args=(slow,)) for _ in range(2)]
+    for t in threads:
+        t.start()
+    done = threading.Event()
+    threading.Thread(target=lambda: (pipeline.get_results(CONFIG), done.set())).start()
+    assert done.wait(2)  # served from cache while "slow" is still loading
+    gate.set()
+    for t in threads:
+        t.join(5)
+    assert loads == ["2026-C1", "slow"]  # two requests for "slow", one load
+    pipeline.invalidate_cache()
