@@ -182,6 +182,72 @@ VALUES
   ('ASML', '2026-06-30', '2026-07-16', 6.29, 6.2, 0.09, 0.0145, 0.3999, NOW()),
   ('ASML', '2026-09-30', '2026-10-16', 6.54, 6.39, 0.15, 0.0235, 0.6639, NOW());
 
+-- ── Screener: active universe ────────────────────────────────────────────────
+-- One Energy cycle, US + UK, with a row for each case the screener must handle.
+-- Figures are synthetic. market_cap is in the trading currency's major unit and
+-- LSE prices are in pence (GBp), as Yahoo returns them: nothing here is in USD.
+--   XOM, CVX, SHEL.L, BP.L, HBR.L  pass stage 1 (BP.L and HBR.L report in USD)
+--   ENQ.L  fails market cap and traded value     TXO   fails traded value only
+--   KGS    listed under 1.5 years ago (stage 2)  YCA.L no market cap (UNKNOWN)
+INSERT INTO public.screener_universe
+  (cycle, ticker, name, exchange, region, country, industry, currency, financial_currency,
+   market_cap, price, avg_volume_3m, first_trade_date, listing_status, sector)
+VALUES
+  ('2026-C1', 'XOM',    'Exxon Mobil Corporation',   'NYQ', 'us', 'United States',  'Oil & Gas Integrated', 'USD', 'USD', 6.81e11,  167.00,  1.5e7, '1962-01-02',       'active',  'Energy'),
+  ('2026-C1', 'CVX',    'Chevron Corporation',       'NYQ', 'us', 'United States',  'Oil & Gas Integrated', 'USD', 'USD', 4.22e11,  216.35,  8.0e6, '1962-01-02',       'active',  'Energy'),
+  ('2026-C1', 'KGS',    'Kodiak Gas Services, Inc.', 'NYQ', 'us', 'United States',  'Oil & Gas Equipment',  'USD', 'USD', 4.1e9,    46.00,   1.2e6, CURRENT_DATE - 300, 'active',  'Energy'),
+  ('2026-C1', 'TXO',    'TXO Partners, L.P.',        'NYQ', 'us', 'United States',  'Oil & Gas E&P',        'USD', 'USD', 1.1e9,    20.00,   1.5e5, '2023-01-27',       'active',  'Energy'),
+  ('2026-C1', 'SHEL.L', 'Shell plc',                 'LSE', 'gb', 'United Kingdom', 'Oil & Gas Integrated', 'GBp', 'USD', 2.076e11, 3673.50, 8.0e6, '1988-07-01',       'active',  'Energy'),
+  ('2026-C1', 'BP.L',   'BP p.l.c.',                 'LSE', 'gb', 'United Kingdom', 'Oil & Gas Integrated', 'GBp', 'USD', 8.7e10,   568.30,  3.2e7, '1988-07-01',       'active',  'Energy'),
+  ('2026-C1', 'HBR.L',  'Harbour Energy plc',        'LSE', 'gb', 'United Kingdom', 'Oil & Gas E&P',        'GBp', 'USD', 3.4e9,    240.00,  4.0e6, '2007-03-01',       'active',  'Energy'),
+  ('2026-C1', 'ENQ.L',  'EnQuest PLC',               'LSE', 'gb', 'United Kingdom', 'Oil & Gas E&P',        'GBp', 'USD', 5.16e8,   27.75,   6.0e6, '2010-04-06',       'active',  'Energy'),
+  ('2026-C1', 'YCA.L',  'Yellow Cake plc',           'LSE', 'gb', 'Jersey',         'Uranium',              'GBp', 'USD', NULL,     510.00,  9.0e5, '2018-07-05',       'unknown', 'Energy');
+
+-- ── Screener: cycle snapshots ────────────────────────────────────────────────
+-- Only three listings are scraped, so the rest exercise the "not scraped yet"
+-- path. Statement values are in the reporting currency (USD for all three).
+-- KGS has two annual periods (thin history). BP.L's earnings date has passed
+-- since its last scrape, so the earnings-triggered refresh has work to do.
+INSERT INTO public.screener_snapshot (cycle, ticker, info, statements, reporting_periods, next_earnings_date, scraped_at)
+VALUES
+  ('2026-C1', 'XOM', '{"sharesOutstanding": 4.08e9}', '{
+    "income":   {"2025-12-31": {"Total Revenue": 3.32e11, "Operating Income": 4.4e10, "EBITDA": 7.0e10, "Net Income": 3.1e10,  "Interest Expense": 1.0e9},
+                 "2024-12-31": {"Total Revenue": 3.39e11, "Operating Income": 4.9e10, "EBITDA": 7.4e10, "Net Income": 3.37e10, "Interest Expense": 1.0e9},
+                 "2023-12-31": {"Total Revenue": 3.35e11, "Operating Income": 5.4e10, "EBITDA": 7.5e10, "Net Income": 3.6e10,  "Interest Expense": 8.5e8}},
+    "balance":  {"2025-12-31": {"Stockholders Equity": 2.63e11, "Total Debt": 4.0e10,  "Cash And Cash Equivalents": 1.8e10},
+                 "2024-12-31": {"Stockholders Equity": 2.64e11, "Total Debt": 4.2e10,  "Cash And Cash Equivalents": 2.3e10},
+                 "2023-12-31": {"Stockholders Equity": 2.05e11, "Total Debt": 4.16e10, "Cash And Cash Equivalents": 3.15e10}},
+    "cashflow": {"2025-12-31": {"Free Cash Flow": 2.6e10}, "2024-12-31": {"Free Cash Flow": 3.07e10}, "2023-12-31": {"Free Cash Flow": 3.35e10}}
+  }', 3, CURRENT_DATE + 40, NOW()),
+  ('2026-C1', 'BP.L', '{"sharesOutstanding": 1.537e10}', '{
+    "income":   {"2025-12-31": {"Total Revenue": 1.88e11, "Operating Income": 1.1e10,  "EBITDA": 3.0e10,  "Net Income": 1.2e9,  "Interest Expense": 4.6e9},
+                 "2024-12-31": {"Total Revenue": 1.89e11, "Operating Income": 1.05e10, "EBITDA": 2.9e10,  "Net Income": 3.8e8,  "Interest Expense": 4.7e9},
+                 "2023-12-31": {"Total Revenue": 2.1e11,  "Operating Income": 2.6e10,  "EBITDA": 4.35e10, "Net Income": 1.52e10, "Interest Expense": 3.8e9}},
+    "balance":  {"2025-12-31": {"Stockholders Equity": 5.6e10, "Total Debt": 7.2e10,  "Cash And Cash Equivalents": 3.5e10},
+                 "2024-12-31": {"Stockholders Equity": 5.9e10, "Total Debt": 7.15e10, "Cash And Cash Equivalents": 3.9e10},
+                 "2023-12-31": {"Stockholders Equity": 7.0e10, "Total Debt": 6.3e10,  "Cash And Cash Equivalents": 3.3e10}},
+    "cashflow": {"2025-12-31": {"Free Cash Flow": 9.5e9}, "2024-12-31": {"Free Cash Flow": 1.2e10}, "2023-12-31": {"Free Cash Flow": 1.57e10}}
+  }', 3, CURRENT_DATE - 2, NOW() - INTERVAL '10 days'),
+  ('2026-C1', 'KGS', '{"sharesOutstanding": 8.9e7}', '{
+    "income":   {"2025-12-31": {"Total Revenue": 1.3e9,  "Operating Income": 4.1e8, "EBITDA": 7.1e8, "Net Income": 1.1e8, "Interest Expense": 1.9e8},
+                 "2024-12-31": {"Total Revenue": 1.16e9, "Operating Income": 3.0e8, "EBITDA": 5.6e8, "Net Income": 5.0e7, "Interest Expense": 2.0e8}},
+    "balance":  {"2025-12-31": {"Stockholders Equity": 1.4e9,  "Total Debt": 2.6e9, "Cash And Cash Equivalents": 5.0e6},
+                 "2024-12-31": {"Stockholders Equity": 1.37e9, "Total Debt": 2.6e9, "Cash And Cash Equivalents": 5.0e6}},
+    "cashflow": {"2025-12-31": {"Free Cash Flow": 1.6e8}, "2024-12-31": {"Free Cash Flow": 2.0e7}}
+  }', 2, CURRENT_DATE + 25, NOW());
+
+-- ── Screener: price cache ────────────────────────────────────────────────────
+-- Five flat daily closes each, fetched_at = NOW() so the cache is fresh and a
+-- local screen makes no yfinance calls for these. GBPUSD=X is the FX pair that
+-- converts the LSE lines to USD.
+INSERT INTO public.price_cache (ticker, currency, series, fetched_at)
+SELECT t.ticker, t.currency,
+       (SELECT jsonb_agg(jsonb_build_object('date', (CURRENT_DATE - d)::text, 'close', t.close, 'volume', t.volume) ORDER BY d DESC)
+          FROM generate_series(1, 5) AS d),
+       NOW()
+FROM (VALUES ('XOM', 'USD', 167.00, 15000000), ('BP.L', 'GBp', 568.30, 32000000), ('GBPUSD=X', 'USD', 1.32, 0))
+  AS t(ticker, currency, close, volume);
+
 -- ── Test users (local only) ──────────────────────────────────────────────────
 -- Log in at http://localhost:3000/login; password for every account: kancil-local-dev
 --   admin@kancil.test     admin (CTO, CIO): accounts, groups, audit, read access to every group
