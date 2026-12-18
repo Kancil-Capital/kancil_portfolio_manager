@@ -12,7 +12,7 @@ import logging
 from datetime import date, datetime, timedelta
 
 import db.supabase as db
-from screener import scrape
+from screener import pipeline, scrape
 from screener.config import ScreenerConfig
 from screener.config_loader import get_config
 
@@ -42,7 +42,10 @@ def refresh_reported(config: ScreenerConfig, today: date | None = None) -> int:
     if not due:
         return 0
     log.info(f"Screener refresh after earnings: {', '.join(due)}")
-    return scrape.scrape_tickers(due, config.cycle)
+    stored = scrape.scrape_tickers(due, config.cycle)
+    if stored:
+        pipeline.invalidate_cache()
+    return stored
 
 
 def run_scheduled_refresh() -> None:

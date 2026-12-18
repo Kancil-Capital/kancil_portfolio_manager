@@ -12,7 +12,6 @@ import threading
 from pathlib import Path
 
 import yaml
-from pydantic import ValidationError
 
 from screener.config import ScreenerConfig
 
@@ -26,8 +25,14 @@ _loaded: dict[Path, tuple[int, ScreenerConfig]] = {}  # path -> (mtime_ns seen, 
 
 def load_config(path: Path = CONFIG_PATH) -> ScreenerConfig:
     """Parse and validate the file. Raises on a missing, malformed or invalid file."""
+    from screener.metrics import REGISTRY  # late import: metrics pulls in the DB client
+
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return ScreenerConfig.model_validate(raw or {})
+    config = ScreenerConfig.model_validate(raw or {})
+    unknown = config.metric_keys() - REGISTRY.keys()
+    if unknown:
+        raise ValueError(f"unknown metrics in screener config: {', '.join(sorted(unknown))}")
+    return config
 
 
 def get_config(path: Path = CONFIG_PATH) -> ScreenerConfig:
@@ -47,7 +52,7 @@ def get_config(path: Path = CONFIG_PATH) -> ScreenerConfig:
 
         try:
             config = load_config(path)
-        except (OSError, yaml.YAMLError, ValidationError) as e:
+        except (OSError, yaml.YAMLError, ValueError) as e:  # ValidationError is a ValueError
             if not cached:
                 raise
             log.error(f"Invalid screener config edit, keeping last good version: {e}")
