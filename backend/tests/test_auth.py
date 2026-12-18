@@ -46,6 +46,25 @@ def test_missing_token_is_401():
     assert get_tickers({}).status_code == 401
 
 
+def _unsigned_claims(**drop):
+    """An HS256 token signed with the real secret but missing some claims."""
+    from core.config import settings
+
+    claims = {"sub": SEEDED_IDS["analyst"], "aud": "authenticated",
+              "iss": f"{settings.supabase_url.rstrip('/')}/auth/v1", "exp": 4102444800}
+    for k in drop:
+        claims.pop(k)
+    return jwt.encode(claims, settings.supabase_jwt_secret, algorithm="HS256")
+
+
+def test_hs256_can_be_switched_off(monkeypatch):
+    from core.config import settings
+
+    monkeypatch.setattr(settings, "allow_hs256", False)
+    assert get_tickers(auth_header(make_token())).status_code == 401
+    assert get_tickers(auth_header(token_for("analyst"))).status_code == 200  # ES256 still works
+
+
 def _tampered(token: str) -> str:
     """The same signed token with its payload changed to another user."""
     header, payload, signature = token.split(".")
@@ -63,10 +82,15 @@ OTHER_SECRET = "some-other-secret-that-is-32-bytes-long"
     (lambda: make_token(secret=OTHER_SECRET), "Invalid or expired token"),
     (lambda: make_token(aud="anon"), "Invalid or expired token"),
     (lambda: _tampered(token_for("analyst")), "Invalid or expired token"),
+    (lambda: make_token(iss="https://evil.example/auth/v1"), "Invalid or expired token"),
+    (lambda: _unsigned_claims(exp=1), "Invalid or expired token"),
+    (lambda: _unsigned_claims(sub=1), "Invalid or expired token"),
+    (lambda: _unsigned_claims(iss=1), "Invalid or expired token"),
     (lambda: "not-a-jwt", "Invalid or expired token"),
     (lambda: jwt.encode({"sub": "x", "aud": "authenticated"}, "k" * 64, algorithm="HS512"),
      "Invalid or expired token"),
-], ids=["expired", "wrong-secret", "wrong-audience", "tampered-es256", "garbage", "hs512"])
+], ids=["expired", "wrong-secret", "wrong-audience", "wrong-issuer", "no-exp", "no-sub",
+        "no-iss", "tampered-es256", "garbage", "hs512"])
 def test_bad_tokens_are_401(make, detail):
     r = get_tickers(auth_header(make()))
     assert r.status_code == 401
