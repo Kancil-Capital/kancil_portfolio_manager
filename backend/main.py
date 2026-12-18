@@ -15,6 +15,7 @@ from routers import (
     news,
     overview,
     research,
+    screener,
     sentiment_search,
     tickers,
 )
@@ -83,6 +84,7 @@ app.include_router(me.router)
 app.include_router(groups.router)
 app.include_router(overview.router)
 app.include_router(admin.router)
+app.include_router(screener.router)
 
 
 @app.get("/api/health")

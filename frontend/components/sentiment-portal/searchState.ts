@@ -139,9 +139,11 @@ export function formatUtcDay(date: string): string {
   return UTC_DAY.format(new Date(`${date}T00:00:00Z`));
 }
 
-/** ISO timestamp → "29 Nov 2026, 13:53 UTC" */
+/** ISO timestamp → "29 Nov 2026, 13:53 UTC". Built from parts: newer ICU versions
+ *  join en-GB date and time with " at " instead of ", " */
 export function formatUtcDateTime(iso: string): string {
-  return `${UTC_DATETIME.format(new Date(iso))} UTC`;
+  const p = Object.fromEntries(UTC_DATETIME.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} UTC`;
 }
 
 export const STALE_AFTER_HOURS = 26;

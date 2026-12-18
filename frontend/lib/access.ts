@@ -44,6 +44,7 @@ export function landingPath(me: Me): string {
 
 const RESEARCH: NavItem[] = [
   { label: "Research", href: "/research" },
+  { label: "Screener", href: "/screener" },
   { label: "Calendar", href: "/calendar" },
   { label: "News", href: "/news" },
   { label: "Sentiment Portal", href: "/sentiment-portal" },

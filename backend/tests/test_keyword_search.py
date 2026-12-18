@@ -2,7 +2,7 @@
 Keyword search (GET /api/sentiment/search), against local Supabase.
 
 The SQL side (grants, search_path, the tsquery edge cases) is also checked in
-supabase/tests/07_keyword_search.sql. Here: the db layer, the service and the
+supabase/tests/08_keyword_search.sql. Here: the db layer, the service and the
 router, on real rows.
 
 Test data stays out of the way of real data: every article has a test:// URL and

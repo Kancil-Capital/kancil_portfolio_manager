@@ -28,10 +28,11 @@ from tests.helpers import (
     token_for,
 )
 
-# What the authz migration grants each role (the matrix itself is also tested by pgTAP)
+# What the authz migration grants each role (the matrix itself is also tested by pgTAP),
+# plus screener.manage from the screener migration
 _ADMIN = ["audit.read", "dashboard.firm", "groups.manage", "groups.read_all",
-          "research.read", "tickers.create", "tickers.manage_any", "users.invite",
-          "users.manage"]
+          "research.read", "screener.manage", "tickers.create", "tickers.manage_any",
+          "users.invite", "users.manage"]
 _MEMBER = ["research.read", "tickers.create"]
 PERMISSIONS = {
     "admin": _ADMIN,

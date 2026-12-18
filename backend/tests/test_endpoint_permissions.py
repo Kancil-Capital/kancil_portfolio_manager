@@ -26,6 +26,7 @@ from routers import (
     news,
     overview,
     research,
+    screener,
     sentiment_search,
     tickers,
 )
@@ -37,7 +38,8 @@ def _restore(restore_tickers):
     pass
 
 ROUTERS = [research.router, calendar.router, news.router, tickers.router, me.router,
-           groups.router, overview.router, admin.router, sentiment_search.router]
+           groups.router, overview.router, admin.router, screener.router,
+           sentiment_search.router]
 OPEN_TO_EVERY_USER = {"getMe"}
 PUBLIC = {("GET", "/api/health")}
 

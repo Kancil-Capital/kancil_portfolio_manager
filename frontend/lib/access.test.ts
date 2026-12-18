@@ -38,7 +38,7 @@ const seeded = {
 };
 
 const navHrefs = (m: Me) => navFor(m).map((s) => [s.title, s.items.map((i) => i.href)]);
-const RESEARCH = ["/research", "/calendar", "/news", "/sentiment-portal", "/tickers"];
+const RESEARCH = ["/research", "/screener", "/calendar", "/news", "/sentiment-portal", "/tickers"];
 
 describe("landingPath", () => {
   test.each([
