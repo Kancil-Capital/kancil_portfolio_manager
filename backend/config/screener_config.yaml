@@ -1,0 +1,85 @@
+# Stock Screener settings. Edited by the investment team; the backend reloads this
+# file when it changes. If an edit is invalid, the last valid version stays in use
+# and the error is logged.
+#
+# A filter: metric (key in screener/metrics.py), op (>=, <=, between), threshold
+# (or by_region: {us: .., gb: ..}), mode (hard excludes, soft flags, desc only
+# displays) and missing (what an UNKNOWN does: exclude, flag or ignore).
+# Ratios are fractions: 0.15 means 15%.
+
+cycle: 2026-C1
+theme:
+  name: Energy
+  sectors: [Energy]
+
+universe:
+  regions: [us, gb]
+  # Yahoo exchange codes we keep, home exchange first (BP.L wins over the BP ADR).
+  # LSE = native London lines; NYQ = NYSE; NMS/NGM/NCM = Nasdaq; ASE = NYSE American.
+  # Not listed, so dropped: OTC (PNK, OQX, OID), LSE IOB foreign lines, Cboe Europe.
+  exchanges: [LSE, NYQ, NMS, NGM, NCM, ASE]
+
+eligibility:
+  # Stage 1: can the fund realistically hold it?
+  - {id: market_cap, stage: 1, metric: market_cap_usd, threshold: 1.0e+9, mode: hard, missing: exclude,
+     rationale: "Large enough for the fund to research and hold."}
+  - {id: traded_value, stage: 1, metric: adv_usd_3m, threshold: 5.0e+6, mode: hard, missing: exclude,
+     rationale: "Liquid enough to enter and exit without moving the price."}
+  - {id: listing_active, stage: 1, metric: listing_active, threshold: 1, mode: hard, missing: flag,
+     rationale: "Suspended or delisted lines cannot be traded."}
+  # Stage 2: is there enough reliable history to analyse it?
+  - {id: years_listed, stage: 2, metric: years_listed, threshold: 1.5, mode: soft, missing: flag,
+     rationale: "Recent IPOs and spin-offs are flagged, not removed: they are often mispriced."}
+  - {id: reporting_periods, stage: 2, metric: reporting_periods, threshold: 3, mode: soft, missing: flag,
+     rationale: "Growth and trend metrics need at least three annual reports."}
+  - {id: data_completeness, stage: 2, metric: data_completeness, threshold: 0.8, mode: soft, missing: flag,
+     rationale: "Pathway results are less reliable when many inputs are missing."}
+
+pathways:
+  - id: quality
+    label: Quality compounders
+    risk: Overpaying for safety
+    conditions:
+      - {id: roic, metric: roic, threshold: 0.15, mode: hard,
+         rationale: "High returns on invested capital suggest a durable advantage.",
+         limitations: "Depressed by recent large investments that have not paid off yet."}
+      - {id: roe, metric: roe, threshold: 0.15, mode: soft,
+         limitations: "Inflated by leverage and buybacks; read with debt/equity."}
+      - {id: debt_to_equity, metric: debt_to_equity, op: "<=", threshold: 1.0, mode: soft}
+      - {id: interest_cover, metric: interest_cover, threshold: 5, mode: soft}
+
+  - id: value
+    label: Value opportunities
+    risk: Value traps
+    conditions:
+      # between 0 and 5: a negative EV/EBITDA means negative EBITDA, not cheapness
+      - {id: ev_ebitda, metric: ev_ebitda, op: between, threshold: [0, 5], mode: hard,
+         rationale: "Cheap relative to operating earnings, before capital structure.",
+         limitations: "In cyclicals EBITDA peaks with the cycle, so it looks cheapest at the top."}
+      - {id: fcf_yield, metric: fcf_yield, threshold: 0.10, mode: hard,
+         rationale: "Cash the business generates relative to its price."}
+      - {id: interest_cover, metric: interest_cover, threshold: 3, mode: soft,
+         rationale: "Guards against value traps that cannot service their debt."}
+      - {id: pb, metric: pb, mode: desc}
+      - {id: pe, metric: pe, mode: desc,
+         limitations: "Trailing P/E is lowest at the profit peak in energy; shown only."}
+
+  - id: growth
+    label: Growth opportunities
+    risk: Growth already priced in
+    conditions:
+      - {id: revenue_cagr, metric: revenue_cagr_3y, threshold: 0.15, mode: hard,
+         rationale: "Sustained revenue growth over three years.",
+         limitations: "Revenue growth may not turn into free cash flow."}
+      - {id: eps_growth, metric: eps_growth, threshold: 0, mode: soft}
+      - {id: operating_margin, metric: operating_margin, threshold: 0, mode: soft}
+
+  - id: turnaround
+    label: Turnaround candidates
+    risk: Recovery stalls
+    conditions:
+      - {id: margin_change, metric: operating_margin_change, threshold: 0.03, mode: hard,
+         rationale: "Operating margin up at least 3 percentage points year on year."}
+      - {id: fcf_growth, metric: fcf_growth, threshold: 0.15, mode: hard,
+         rationale: "Free cash flow up at least 15% year on year."}
+      - {id: interest_cover, metric: interest_cover, threshold: 2, mode: soft}
