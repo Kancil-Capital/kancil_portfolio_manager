@@ -7,19 +7,28 @@ lag correlations, stats, keyword cloud) from the articles/sentiments tables.
 import logging
 import re
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
+from decimal import ROUND_HALF_EVEN, Decimal
 
 import pandas as pd
 
 import db.supabase as db
 import services.market_service as market_service
 from db.models import (
+    ArticleHit,
+    ArticleSentiment,
+    DailyMatchCount,
     KeywordCount,
+    KeywordSearchResponse,
     LagCorrelation,
+    RelatedEntity,
     ScatterPoint,
+    SectorSummary,
+    SectorTickerRow,
     SentimentDaily,
     SentimentData,
     SentimentStats,
+    ThemeTickerRow,
 )
 from services.stats_utils import (
     align_to_trading_days,
@@ -267,3 +276,224 @@ def get_latest_sentiment_score(ticker: str, days: int = 7) -> float | None:
         return None
 
     return round(float(ticker_df["sentiment"].mean()), 4)
+
+
+# ── Keyword search ─────────────────────────────────────────────────────────────
+
+# yfinance sector (tracked_tickers.sector) → the sentiment model's sector label
+# (core.sentiment.SECTOR_KEYWORDS). Basic Materials and Utilities have no label.
+YF_SECTOR_TO_MODEL = {
+    "technology": "Technology",
+    "healthcare": "Healthcare",
+    "financial services": "Financials",
+    "energy": "Energy",
+    "consumer cyclical": "Consumer",
+    "consumer defensive": "Consumer",
+    "real estate": "Real Estate",
+    "industrials": "Industrials",
+    "communication services": "Communication Services",
+}
+
+def _model_labels() -> tuple[set[str], set[str]]:
+    """(sector labels, region labels) the sentiment model writes to sentiments.affected.
+    Imported here, not at module level: core.sentiment imports torch, spaCy and
+    transformers (it loads no model on import, but the imports alone are heavy)."""
+    from core.sentiment import REGION_MAPPINGS, SECTOR_KEYWORDS
+    return set(SECTOR_KEYWORDS), set(REGION_MAPPINGS.values())
+
+
+def _r(x) -> float | None:
+    """Round to 4 dp, half to even, on the decimal value: the SQL means are exact,
+    and round(float) would round their binary approximation (-0.05495 is stored
+    as -0.054949999…, so it gives -0.0549, not -0.055). None for missing or NaN,
+    so the JSON never carries NaN."""
+    if x is None or pd.isna(x):
+        return None
+    return float(Decimal(repr(float(x))).quantize(Decimal("0.0001"), ROUND_HALF_EVEN))
+
+
+def _parse_ts(values: pd.Series) -> pd.Series:
+    return pd.to_datetime(values, format="ISO8601", utc=True)
+
+
+def _match_sectors(q: str, tracked_sectors: set[str], model_sectors: set[str]) -> list[str]:
+    """The tracked yfinance sectors q names exactly (case-insensitive), or [] for a
+    theme search:
+    1. q equals a tracked sector;
+    2. q equals a model sector label: every tracked sector that maps to it
+       ("Consumer" → Consumer Cyclical + Consumer Defensive).
+    Partial names ("tech", "health") are themes: they're common words in news."""
+    ql = q.lower()
+    by_lower = {s.lower(): s for s in tracked_sectors}
+    if ql in by_lower:
+        return [by_lower[ql]]
+    for label in model_sectors:
+        if label.lower() == ql:
+            return sorted(s for s in tracked_sectors if YF_SECTOR_TO_MODEL.get(s.lower()) == label)
+    return []
+
+
+def window_start(end: datetime, days: int) -> datetime:
+    """Midnight UTC starting a window of `days` whole UTC days that ends with
+    end's day (included, up to end): days=7 on a Monday afternoon starts on the
+    Tuesday before. Every number and daily bar uses this window."""
+    first_day = end.astimezone(timezone.utc).date() - timedelta(days=days - 1)
+    return datetime.combine(first_day, time.min, tzinfo=timezone.utc)
+
+
+def oldest_scrape(tracked: list[dict]) -> datetime | None:
+    """The oldest last_scraped among sentiment-ready tickers, or None if none has
+    one. The newest would let one on-demand scrape hide a failed daily run; the
+    oldest says how far back every ready ticker's news is complete. Tickers whose
+    first scrape is still running are left out: they'd look stale until it ends."""
+    stamps = _parse_ts(pd.Series(
+        [r.get("last_scraped") for r in tracked if r.get("sentiment_ready")], dtype=object,
+    )).dropna()
+    return None if stamps.empty else stamps.min().to_pydatetime()
+
+
+def _theme_search(
+    q: str, tracked: dict[str, dict], start: datetime, end: datetime,
+    min_confidence: float, limit: int, sector_labels: set[str], region_labels: set[str],
+) -> dict:
+    """The theme view, from one search_sentiment call (aggregated in SQL)."""
+    found = db.search_sentiment(q, start, end, min_confidence, limit)
+    per_affected = {p["affected"]: p for p in found["per_affected"]}
+    baseline = {b["affected"]: b for b in found["baseline"]}
+
+    # ── tracked tickers in the matches, vs the rest of their news ──────────────
+    ticker_rows = []
+    for ticker, p in per_affected.items():
+        if ticker not in tracked:
+            continue
+        other = baseline.get(ticker)
+        mean_other = other["mean"] if other else None
+        ticker_rows.append(ThemeTickerRow(
+            ticker=ticker,
+            name=tracked[ticker].get("name") or ticker,
+            match_count=p["match_count"],
+            mean_in_matches=_r(p["mean_score"]),
+            mean_in_other_news=_r(mean_other),
+            other_news_count=other["count"] if other else 0,
+            gap=_r(p["mean_score"] - mean_other) if mean_other is not None else None,
+            avg_confidence=_r(p["avg_conf"]),
+            pending=not tracked[ticker].get("sentiment_ready"),
+        ))
+    ticker_rows.sort(key=lambda r: (-r.match_count, r.ticker))
+
+    # ── model sector/region labels; untracked tickers are ignored ──────────────
+    related = [
+        RelatedEntity(
+            name=label,
+            kind="sector" if label in sector_labels else "region",
+            match_count=p["match_count"],
+            mean=_r(p["mean_score"]),
+        )
+        for label, p in per_affected.items()
+        if label in sector_labels | region_labels and label not in tracked
+    ]
+    related.sort(key=lambda r: (-r.match_count, r.name))
+
+    def kind(affected: str) -> str:
+        if affected in tracked:
+            return "ticker"
+        if affected in sector_labels:
+            return "sector"
+        return "region" if affected in region_labels else "other"
+
+    articles = [
+        ArticleHit(
+            id=str(a["id"]),
+            title=a["title"],
+            url=a["url"],
+            source=a["source"],
+            timestamp=a["timestamp"],
+            title_match=a["title_match"],
+            sentiments=[
+                ArticleSentiment(affected=t["affected"], kind=kind(t["affected"]),
+                                 score=_r(t["score"]), confidence=_r(t["confidence"]))
+                for t in a["tags"]
+            ],
+        )
+        for a in found["top_articles"]
+    ]
+
+    return dict(total_matches=found["total_matches"], tickers=ticker_rows, related=related,
+                daily=[DailyMatchCount(**d) for d in found["daily"]], articles=articles)
+
+
+def _sector_search(
+    sectors: list[str], tracked: dict[str, dict], start: datetime, end: datetime,
+    min_confidence: float, sector_labels: set[str],
+) -> dict:
+    """The sector view, from one sector_sentiment call (aggregated in SQL)."""
+    members = {t: row for t, row in tracked.items() if row.get("sector") in sectors}
+    labels = {YF_SECTOR_TO_MODEL.get(s.lower()) for s in sectors}
+    model_label = next(iter(labels)) if len(labels) == 1 else None
+    if model_label not in sector_labels:
+        model_label = None
+
+    wanted = sorted(members) + ([model_label] if model_label else [])
+    found = db.sector_sentiment(wanted, start, end, min_confidence)
+    stats = {p["affected"]: p for p in found["per_affected"]}
+    means = {t: stats.get(t, {}).get("mean") for t in members}
+
+    sector_rows = []
+    for ticker in members:
+        st = stats.get(ticker, {})
+        mean, last, prev = means[ticker], st.get("last7_mean"), st.get("prev7_mean")
+        others = [m for t, m in means.items() if t != ticker and m is not None]
+        sector_rows.append(SectorTickerRow(
+            ticker=ticker,
+            name=members[ticker].get("name") or ticker,
+            mean=_r(mean),
+            avg_confidence=_r(st.get("avg_conf")),
+            article_count=st.get("count", 0),
+            trend_7d=_r(last - prev) if last is not None and prev is not None else None,
+            vs_sector=_r(mean - sum(others) / len(others)) if mean is not None and others else None,
+            pending=not members[ticker].get("sentiment_ready"),
+        ))
+    sector_rows.sort(key=lambda r: (-r.article_count, r.ticker))
+
+    label = stats.get(model_label, {}) if model_label else {}
+    summary = SectorSummary(
+        sectors=sorted(sectors),
+        model_label=model_label,
+        article_count=label.get("count", 0),
+        mean=_r(label.get("mean")),
+    )
+    return dict(total_matches=found["total_matches"], sector=summary, sector_rows=sector_rows)
+
+
+def search_keyword(
+    q: str, days: int, min_confidence: float, mode: str = "auto", limit: int = 20
+) -> KeywordSearchResponse:
+    """Search stored news for q over the last `days` whole UTC days (window_start).
+    In mode "auto", a q naming a tracked sector or model sector label exactly gives
+    the sector view (match_type "sector"); anything else, and every q in mode
+    "theme", gives the theme view over articles whose title or body matches q.
+    Tickers and company names are resolved in the frontend.
+    min_confidence filters the sentiment rows behind every number and each article's
+    sentiments list, never which articles match: total_matches, daily and articles
+    cover every matching article.
+    A theme q made only of exclusions ("-recall") raises APIError 22023 from the DB.
+    DB calls: tracked_tickers, then one RPC: sector_sentiment or search_sentiment."""
+    q = q.strip()
+    tracked_rows = db.get_all_tracked_tickers(exclude_untracked=True)
+    tracked = {r["ticker"]: r for r in tracked_rows}
+
+    sector_labels, region_labels = _model_labels()
+    end = datetime.now(tz=timezone.utc)
+    start = window_start(end, days)
+    tracked_sectors = {r["sector"] for r in tracked.values() if r.get("sector")}
+    sectors = _match_sectors(q, tracked_sectors, sector_labels) if mode == "auto" else []
+
+    base = dict(query=q, days=days, min_confidence=min_confidence,
+                last_updated=oldest_scrape(tracked_rows),
+                tickers=[], related=[], daily=[], articles=[], sector=None, sector_rows=[])
+    if sectors:
+        result = _sector_search(sectors, tracked, start, end, min_confidence, sector_labels)
+        return KeywordSearchResponse(**(base | result), match_type="sector")
+    result = _theme_search(q, tracked, start, end, min_confidence, limit,
+                           sector_labels, region_labels)
+    return KeywordSearchResponse(**(base | result), match_type="theme")

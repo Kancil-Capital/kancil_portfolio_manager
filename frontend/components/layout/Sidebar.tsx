@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
-  BarChart2, Calendar, Newspaper, List, CircleUser, Filter, LayoutDashboard, LogOut, Shield, Users,
+  BarChart2, Calendar, Newspaper, List, CircleUser, Filter, LayoutDashboard, LogOut, Shield,
+  TextSearch, Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMe } from "@/hooks/useMe";
@@ -20,6 +21,7 @@ const icons: Record<string, LucideIcon> = {
   "/screener": Filter,
   "/calendar": Calendar,
   "/news": Newspaper,
+  "/sentiment-portal": TextSearch,
   "/tickers": List,
 };
 

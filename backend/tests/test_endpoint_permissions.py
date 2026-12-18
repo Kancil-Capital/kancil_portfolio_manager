@@ -18,7 +18,18 @@ from fastapi.routing import APIRoute
 
 import db.supabase as db
 from core import authz
-from routers import admin, calendar, groups, me, news, overview, research, screener, tickers
+from routers import (
+    admin,
+    calendar,
+    groups,
+    me,
+    news,
+    overview,
+    research,
+    screener,
+    sentiment_search,
+    tickers,
+)
 from tests.helpers import SEEDED_IDS, auth_header, client_for, make_token, token_for
 
 
@@ -27,7 +38,8 @@ def _restore(restore_tickers):
     pass
 
 ROUTERS = [research.router, calendar.router, news.router, tickers.router, me.router,
-           groups.router, overview.router, admin.router, screener.router]
+           groups.router, overview.router, admin.router, screener.router,
+           sentiment_search.router]
 OPEN_TO_EVERY_USER = {"getMe"}
 PUBLIC = {("GET", "/api/health")}
 

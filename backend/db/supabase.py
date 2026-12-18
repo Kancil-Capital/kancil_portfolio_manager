@@ -157,6 +157,32 @@ def get_sentiments_rpc(
         return []
 
 
+# ── keyword search ─────────────────────────────────────────────────────────────
+# Both RPCs aggregate in SQL and return one JSON value, so there's no paging and
+# PostgREST's max_rows never truncates a result. Errors propagate: an empty result
+# always means "no matches", never "the query failed".
+
+def search_sentiment(
+    q: str, start: datetime, end: datetime, min_confidence: float, article_limit: int
+) -> dict:
+    """The theme view's numbers for articles matching q in [start, end]
+    (public.search_sentiment; the migration documents the shape). A q made only of
+    exclusions raises APIError with code 22023."""
+    params = {"q": q, "start_ts": start.isoformat(), "end_ts": end.isoformat(),
+              "min_conf": min_confidence, "article_limit": article_limit}
+    return get_client().rpc("search_sentiment", params).execute().data
+
+
+def sector_sentiment(
+    affected: list[str], start: datetime, end: datetime, min_confidence: float
+) -> dict:
+    """Per-value sentiment for a sector's tickers and model label in [start, end],
+    with 7-day trend means (public.sector_sentiment)."""
+    params = {"affected": affected, "start_ts": start.isoformat(), "end_ts": end.isoformat(),
+              "min_conf": min_confidence}
+    return get_client().rpc("sector_sentiment", params).execute().data
+
+
 # ── articles (for news feed) ───────────────────────────────────────────────────
 
 def get_articles_paginated(

@@ -3,6 +3,7 @@ db/models.py
 All Pydantic response models for the Kancil Portfolio Manager API.
 """
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -384,3 +385,104 @@ class AuditEntry(BaseModel):
     group_name: str | None
     before: dict | None
     after: dict | None
+
+
+# ── Keyword search ─────────────────────────────────────────────────────────────
+
+class ThemeTickerRow(BaseModel):
+    ticker: str
+    name: str
+    match_count: int = Field(description="Matching articles that name this ticker")
+    mean_in_matches: float = Field(
+        description="Mean sentiment for this ticker in matching articles"
+    )
+    mean_in_other_news: float | None = Field(
+        description="Mean sentiment for this ticker in its other articles in the window; "
+                    "null when it has none"
+    )
+    other_news_count: int
+    gap: float | None = Field(
+        description="mean_in_matches - mean_in_other_news. Descriptive, not a price signal"
+    )
+    avg_confidence: float = Field(description="Mean confidence of the matching rows")
+    pending: bool = Field(
+        description="Ticker's first scrape hasn't finished (sentiment_ready false)"
+    )
+
+
+class RelatedEntity(BaseModel):
+    name: str = Field(description="Model sector or region label, e.g. Technology, China")
+    kind: Literal["sector", "region"]
+    match_count: int
+    mean: float
+
+
+class DailyMatchCount(BaseModel):
+    date: str = Field(description="UTC date, YYYY-MM-DD")
+    count: int = Field(description="Distinct matching articles published that day")
+
+
+class ArticleSentiment(BaseModel):
+    affected: str
+    kind: Literal["ticker", "sector", "region", "other"] = Field(
+        description="ticker: a tracked ticker; sector/region: a model label; "
+                    "other: anything else, including untracked tickers"
+    )
+    score: float
+    confidence: float
+
+
+class ArticleHit(BaseModel):
+    id: str
+    title: str
+    url: str
+    source: str
+    timestamp: datetime
+    title_match: bool = Field(description="The query matches the title, not only the body")
+    sentiments: list[ArticleSentiment]
+
+
+class SectorSummary(BaseModel):
+    sectors: list[str] = Field(description="The yfinance sectors searched (tracked_tickers.sector)")
+    model_label: str | None = Field(
+        description="The sentiment model's label for this sector; null when it has none"
+    )
+    article_count: int = Field(description="Articles the model tagged with model_label")
+    mean: float | None
+
+
+class SectorTickerRow(BaseModel):
+    ticker: str
+    name: str
+    mean: float | None
+    avg_confidence: float | None
+    article_count: int
+    trend_7d: float | None = Field(
+        description="Mean of the last 7 UTC days (today included) minus mean of the 7 "
+                    "days before; null if either is empty"
+    )
+    vs_sector: float | None = Field(
+        description="This ticker's mean minus the mean of the sector's other tickers with data"
+    )
+    pending: bool
+
+
+class KeywordSearchResponse(BaseModel):
+    query: str
+    match_type: Literal["theme", "sector"]
+    days: int = Field(description="Window in whole UTC days: today and the days - 1 before")
+    min_confidence: float
+    last_updated: datetime | None = Field(
+        description="Oldest last scrape among sentiment-ready tracked tickers: every ready "
+                    "ticker's news is complete up to here. Null if none has been scraped"
+    )
+    total_matches: int = Field(
+        description="Distinct matching articles in the window, whatever their confidence. "
+                    "Sector view: articles naming the sector's tickers or its model label"
+    )
+    tickers: list[ThemeTickerRow]
+    related: list[RelatedEntity]
+    daily: list[DailyMatchCount]
+    articles: list[ArticleHit]
+    sector: SectorSummary | None
+    sector_rows: list[SectorTickerRow]
