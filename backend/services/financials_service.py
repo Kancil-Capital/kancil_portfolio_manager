@@ -176,7 +176,7 @@ def _fill_row(
                     field=spec.key, period=label, kind="fallback",
                     detail="from " + " + ".join(spec.sources[used_alt]),
                 ))
-            values.append(round(_apply_sign(raw, spec.sign) / SCALE, 3))
+            values.append(round(_apply_sign(raw, spec.sign) / (SCALE if spec.scaled else 1), 3))
         elif spec.zero_if_missing:
             notes.append(DataNote(field=spec.key, period=label, kind="assumed_zero"))
             values.append(0.0)
