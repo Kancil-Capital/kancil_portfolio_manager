@@ -227,7 +227,7 @@ VALUES
                  "2024-12-31": {"Stockholders Equity": 5.9e10, "Total Debt": 7.15e10, "Cash And Cash Equivalents": 3.9e10},
                  "2023-12-31": {"Stockholders Equity": 7.0e10, "Total Debt": 6.3e10,  "Cash And Cash Equivalents": 3.3e10}},
     "cashflow": {"2025-12-31": {"Free Cash Flow": 9.5e9}, "2024-12-31": {"Free Cash Flow": 1.2e10}, "2023-12-31": {"Free Cash Flow": 1.57e10}}
-  }', 3, CURRENT_DATE - 2, NOW() - INTERVAL '10 days'),
+  }', 3, CURRENT_DATE - 5, NOW() - INTERVAL '10 days'),
   ('2026-C1', 'KGS', '{"sharesOutstanding": 8.9e7}', '{
     "income":   {"2025-12-31": {"Total Revenue": 1.3e9,  "Operating Income": 4.1e8, "EBITDA": 7.1e8, "Net Income": 1.1e8, "Interest Expense": 1.9e8},
                  "2024-12-31": {"Total Revenue": 1.16e9, "Operating Income": 3.0e8, "EBITDA": 5.6e8, "Net Income": 5.0e7, "Interest Expense": 2.0e8}},

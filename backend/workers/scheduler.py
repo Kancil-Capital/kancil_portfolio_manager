@@ -9,6 +9,7 @@ import logging
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
+from screener.refresh import run_scheduled_refresh
 from workers.sentiment_pipeline import run_daily_sentiment_pipeline
 
 log = logging.getLogger(__name__)
@@ -26,11 +27,23 @@ scheduler.add_job(
     misfire_grace_time=600,  # 10 minutes
 )
 
+# Screener: re-scrape statements of companies that have reported — 06:00 UTC
+scheduler.add_job(
+    func=run_scheduled_refresh,
+    trigger="cron",
+    hour=6,
+    minute=0,
+    id="screener_earnings_refresh",
+    replace_existing=True,
+    misfire_grace_time=3600,
+)
+
 
 def start_scheduler() -> None:
     if not scheduler.running:
         scheduler.start()
-        log.info("APScheduler started (daily_sentiment @ 07:00 UTC)")
+        log.info("APScheduler started (daily_sentiment @ 07:00 UTC, "
+                 "screener_earnings_refresh @ 06:00 UTC)")
 
 
 def stop_scheduler() -> None:
