@@ -6,6 +6,7 @@ import type {
 } from "@/lib/generated/kancilPortfolioManagerAPI.schemas";
 import { ApiError } from "@/lib/apiError";
 import {
+  cellResult,
   countFilter,
   flagsOf,
   formatMetric,
@@ -13,6 +14,7 @@ import {
   isStep,
   nearMisses,
   pathwayMembers,
+  sortCompanies,
   pathwayColor,
   reasons,
   regionLabel,
@@ -20,6 +22,7 @@ import {
   stageLists,
   stageOut,
   stepCounts,
+  toCsv,
 } from "./screener";
 
 export const result = (effect: FilterResult["effect"], over: Partial<FilterResult> = {}): FilterResult => ({
@@ -157,5 +160,38 @@ describe("pathways page", () => {
   test("nearMisses names the closest active pathway and what blocks it", () => {
     expect(nearMisses(run([company("A"), miss])).map((m) => [m.company.ticker, m.pathway.id, m.reasons]))
       .toEqual([["MISS", "value", "fcf failed"]]);
+  });
+});
+
+describe("shortlist table", () => {
+  test("cellResult takes the backend's verdict, preferring a pathway the company is in", () => {
+    const r = (outcome: FilterResult["outcome"], over: Partial<FilterResult> = {}) =>
+      result(outcome === "PASS" ? "none" : "flag", { metric: "interest_cover", outcome, reason: outcome, ...over });
+    const c = company("A", { pathways: [
+      { id: "quality", label: "Quality", status: "not_member", results: [r("FAIL")] },
+      { id: "value", label: "Value", status: "member", results: [r("PASS")] },
+      { id: "off", label: "Off", status: "off", results: [r("FAIL", { metric: "roic" })] },
+    ] });
+    expect(cellResult(c, "interest_cover")).toEqual({ pass: true, pathway: "Value", reason: "PASS" });
+    expect(cellResult(c, "roic")).toBeNull(); // only in a pathway that is off
+    const desc = company("B", { pathways: [{ id: "value", label: "Value", status: "member",
+      results: [r("PASS", { metric: "pb", mode: "desc" })] }] });
+    expect(cellResult(desc, "pb")).toBeNull();
+  });
+
+  test("sortCompanies puts missing values last both ways", () => {
+    const list = [company("A", { metrics: { roic: 0.1 } }), company("B", { metrics: {} }),
+      company("C", { metrics: { roic: 0.3 } })];
+    expect(sortCompanies(list, "roic", -1).map((c) => c.ticker)).toEqual(["C", "A", "B"]);
+    expect(sortCompanies(list, "roic", 1).map((c) => c.ticker)).toEqual(["A", "C", "B"]);
+    expect(sortCompanies(list, "ticker", 1).map((c) => c.ticker)).toEqual(["A", "B", "C"]);
+  });
+
+  test("toCsv quotes commas and lists pathways", () => {
+    const csv = toCsv([company("A", { name: "Acme, Inc.", metrics: { roic: 0.2 } })], ["roic"]);
+    expect(csv.split("\n")).toEqual([
+      "ticker,name,industry,region,roic,pathways,flags",
+      'A,"Acme, Inc.",Oil & Gas E&P,US,0.2,Value,0',
+    ]);
   });
 });
