@@ -287,3 +287,32 @@ export function flowColumns(run: ScreenerRun, pathwayLabel: (id: string) => [str
     groups,
   ].map((col) => col.filter((node) => node.n > 0));
 }
+
+// ── Company drawer ─────────────────────────────────────────────────────────────
+
+export function pathwayVerdict(c: CompanyResult, status: string): string {
+  if (status === "off") return "pathway off";
+  if (status !== "member") return "does not qualify";
+  return c.eligible ? "qualifies" : "would qualify, but not eligible";
+}
+
+export function formatCondition(r: FilterResult, unit: string): string {
+  if (unit === "flag") return "= active";
+  const t = r.threshold;
+  if (t === null || t === undefined) return "";
+  if (Array.isArray(t)) return `${formatMetric(t[0], unit)}–${formatMetric(t[1], unit)}`;
+  return `${r.op === "<=" ? "≤" : "≥"} ${formatMetric(t, unit)}`;
+}
+
+// The drawer's link to Research. Opening an untracked ticker there starts tracking
+// it, which needs tickers.create (members and up); a viewer can only open
+// tickers the fund already tracks.
+export function researchAccess(ticker: string, tracked: string[] | undefined, canCreate: boolean) {
+  if (tracked?.includes(ticker)) return { open: true, label: "Open in Research", note: "" };
+  if (canCreate) {
+    return { open: true, label: "Track and open in Research",
+      note: "Opening it in Research adds it to the tracked tickers." };
+  }
+  return { open: false, label: "",
+    note: "Not tracked yet, and your role can't add tickers. Ask an admin to track it." };
+}
