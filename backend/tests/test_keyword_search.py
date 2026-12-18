@@ -1,449 +1,426 @@
 """
-Keyword search (GET /api/sentiment/search): theme and sector views over stored news.
-The DB is an in-memory fake with the same window and `affected` filters as the real
-queries; the model's sector/region labels are faked, so FinBERT is never loaded.
+Keyword search (GET /api/sentiment/search), against local Supabase.
+
+The SQL side (grants, search_path, the tsquery edge cases) is also checked in
+supabase/tests/07_keyword_search.sql. Here: the db layer, the service and the
+router, on real rows.
+
+Test data stays out of the way of real data: every article has a test:// URL and
+a timestamp around January 2001, matches only made-up words (zqvortex, zqbulk),
+and is tagged with test-only tickers (ZZK*), which restore_tickers adds and
+removes around each test. Only rows this module inserted are deleted. Service and
+router tests freeze "now" at NOW, so their windows land on the 2001 data.
+
+The corpus (NOW = 2001-01-31 12:00 UTC; the 30-day window starts 2001-01-02):
+
+    article  date (2001)   text match     tags (affected score/confidence)
+    a1       01-20 10:00   zqvortex title ZZKA .6/.9  ZZKB -.4/.8  ZZKU .5/.9
+                                          Technology .3/.4  China .2/.3
+    a2       01-21 10:00   zqvortex body  ZZKA .2/.2  ZZKB .5/.6
+    a3       01-03 10:00   zqvortex title ZZKA .4/.7
+    a4       2000-12-15    zqvortex title ZZKA 1.0/.9      (before the 30-day window)
+    a5       01-20 11:00   zqvortex title (no tags: never counted)
+    o1..o4   01-15..01-28  no match       ZZKA -.2/.9, ZZKA 0/.1, ZZKB .1/.9, ZZKA .5/.9
+    s1       01-22         "zz test sector" China .1/.5
+    bulk     01-10         zqbulk title   ZZKC .1/.5, 1,100 articles
 """
 
 import math
-from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-import pandas as pd
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from postgrest.exceptions import APIError
 
+import db.supabase as db
 import routers.sentiment_search as sentiment_search
 import services.sentiment_service as sentiment_service
-from core.auth import get_current_user
+from tests.helpers import auth_header, client_for, token_for
 
-SECTOR_LABELS = {"Technology", "Consumer", "Energy"}
-REGION_LABELS = {"China", "United States"}
+URL_PREFIX = "test://keyword-search/"
+NOW = datetime(2001, 1, 31, 12, 0, tzinfo=timezone.utc)
+BULK = 1_100          # more than PostgREST's 1,000-row page
+TEST_SECTOR = "Zz Test Sector"
+BULK_SECTOR = "Zz Bulk Sector"
+
+TICKERS = [
+    {"ticker": "ZZKA", "name": "Zz Alpha Test", "sector": TEST_SECTOR, "status": "tracking"},
+    {"ticker": "ZZKB", "name": "Zz Beta Test", "sector": TEST_SECTOR, "status": "tracking"},
+    {"ticker": "ZZKC", "name": "Zz Bulk Test", "sector": BULK_SECTOR, "status": "tracking"},
+    # Untracked: its tags are "other", never a ticker row or a sector member
+    {"ticker": "ZZKU", "name": "Zz Untracked Test", "sector": TEST_SECTOR, "status": "untracked"},
+]
 
 
-def ago(days: float) -> str:
-    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+def at(month_day: str, hhmm: str = "10:00", year: int = 2001) -> str:
+    return f"{year}-{month_day}T{hhmm}:00+00:00"
 
 
-class FakeDB:
-    """tracked_tickers + articles + sentiments. `matching` marks the articles whose text
-    matches the query; search_articles returns their (article, affected) pairs."""
+ARTICLES = {
+    "a1": (at("01-20"), "Zqvortex shakes chip makers", "Suppliers react.",
+           [("ZZKA", .6, .9), ("ZZKB", -.4, .8), ("ZZKU", .5, .9),
+            ("Technology", .3, .4), ("China", .2, .3)]),
+    "a2": (at("01-21"), "Markets wrap", "Traders weighed the zqvortex rules.",
+           [("ZZKA", .2, .2), ("ZZKB", .5, .6)]),
+    "a3": (at("01-03"), "Zqvortex earlier", "First report.", [("ZZKA", .4, .7)]),
+    "a4": (at("12-15", year=2000), "Zqvortex long ago", "Old news.", [("ZZKA", 1.0, .9)]),
+    "a5": (at("01-20", "11:00"), "Zqvortex without tags", "Nothing tagged.", []),
+    "o1": (at("01-15"), "Unrelated ZZKA news", "Nothing to see.", [("ZZKA", -.2, .9)]),
+    "o2": (at("01-16"), "Another update", "Quiet day.", [("ZZKA", 0.0, .1)]),
+    "o3": (at("01-17"), "Beta update", "Quiet day.", [("ZZKB", .1, .9)]),
+    "o4": (at("01-28"), "Late update", "Quiet day.", [("ZZKA", .5, .9)]),
+    "s1": (at("01-22"), "Zz test sector roundup", "Weekly notes.", [("China", .1, .5)]),
+}
 
-    def __init__(self):
-        self.tracked: list[dict] = []
-        self.articles: dict[int, dict] = {}
-        self.sentiments: list[dict] = []
-        self.matching: set[int] = set()
-        self.calls: Counter = Counter()
 
-    def ticker(self, ticker, *, sector="Technology", status="tracking", ready=True,
-               last_scraped=None):
-        self.tracked.append({"ticker": ticker, "name": f"{ticker} Inc.", "sector": sector,
-                             "status": status, "sentiment_ready": ready,
-                             "last_scraped": last_scraped})
+# ── Fixtures ───────────────────────────────────────────────────────────────────
 
-    def article(self, aid, tags, *, days_ago=1.0, timestamp=None, matches=True,
-                title_match=False, rank=0.1):
-        """tags: [(affected, score, confidence)]"""
-        ts = timestamp or ago(days_ago)
-        self.articles[aid] = {"title": f"Article {aid}", "url": f"https://example.com/{aid}",
-                              "source": "CNBC", "timestamp": ts,
-                              "title_match": title_match, "rank": rank}
-        if matches:
-            self.matching.add(aid)
-        for affected, score, confidence in tags:
-            self.sentiments.append({"article_id": aid, "affected": affected,
-                                    "score": score, "confidence": confidence})
+def _delete_test_articles() -> None:
+    """Delete every article with a test:// URL from this module, and its sentiments
+    (no ON DELETE CASCADE). A crashed earlier run's leftovers are this module's
+    rows too. In pages, so the id lists stay short enough for a URL."""
+    client = db.get_client()
+    while True:
+        ids = [r["id"] for r in client.table("articles").select("id")
+               .like("url", f"{URL_PREFIX}%").limit(200).execute().data]
+        if not ids:
+            return
+        client.table("sentiments").delete().in_("article_id", ids).execute()
+        client.table("articles").delete().in_("id", ids).execute()
 
-    def _in_window(self, aid, start, end):
-        return start <= pd.Timestamp(self.articles[aid]["timestamp"]) <= end
 
-    # ── the db.supabase functions the service calls ────────────────────────────
-    def get_all_tracked_tickers(self, exclude_untracked=True):
-        self.calls["tracked"] += 1
-        return [r for r in self.tracked if not exclude_untracked or r["status"] != "untracked"]
+def _insert(rows: list[tuple[str, str, str, str, list]]) -> dict[str, int]:
+    """Insert (key, timestamp, title, body, tags) articles; returns key -> id."""
+    client = db.get_client()
+    ids: dict[str, int] = {}
+    for i in range(0, len(rows), 500):
+        chunk = rows[i:i + 500]
+        inserted = client.table("articles").insert([
+            {"timestamp": ts, "title": title, "body": body, "author": "Test",
+             "source": "Test", "url": f"{URL_PREFIX}{key}"}
+            for key, ts, title, body, _ in chunk
+        ]).execute().data
+        by_url = {r["url"]: r["id"] for r in inserted}
+        ids.update({key: by_url[f"{URL_PREFIX}{key}"] for key, *_ in chunk})
+        tags = [{"article_id": ids[key], "affected": a, "score": s, "confidence": c}
+                for key, *_, article_tags in chunk for a, s, c in article_tags]
+        if tags:
+            client.table("sentiments").insert(tags).execute()
+    return ids
 
-    def search_articles(self, q, start, end):
-        self.calls["search_articles"] += 1
-        rows = []
-        for s in self.sentiments:
-            aid = s["article_id"]
-            if aid in self.matching and self._in_window(aid, start, end):
-                a = self.articles[aid]
-                rows.append({"article_id": aid, "title": a["title"], "url": a["url"],
-                             "source": a["source"], "a_timestamp": a["timestamp"],
-                             "affected": s["affected"], "score": s["score"],
-                             "confidence": s["confidence"], "rank": a["rank"],
-                             "title_match": a["title_match"]})
-        return sorted(rows, key=lambda r: (r["article_id"], r["affected"]))
 
-    def get_sentiment_rows(self, affected, start, end):
-        self.calls["get_sentiment_rows"] += 1
-        return [dict(s, timestamp=self.articles[s["article_id"]]["timestamp"])
-                for s in self.sentiments
-                if s["affected"] in affected and self._in_window(s["article_id"], start, end)]
+@pytest.fixture(scope="module")
+def corpus():
+    """The articles above, inserted once for the module and deleted afterwards."""
+    _delete_test_articles()
+    try:
+        rows = [(key, *spec) for key, spec in ARTICLES.items()]
+        start = datetime(2001, 1, 10, tzinfo=timezone.utc)
+        rows += [(f"bulk-{i}", (start + timedelta(minutes=i)).isoformat(), f"Zqbulk item {i}",
+                  "Bulk body.", [("ZZKC", .1, .5)]) for i in range(BULK)]
+        yield _insert(rows)
+    finally:
+        _delete_test_articles()
+
+
+@pytest.fixture(autouse=True)
+def tickers(restore_tickers):
+    """The test-only tickers, for each test; restore_tickers removes them afterwards."""
+    db.get_client().table("tracked_tickers").upsert([
+        {**t, "sentiment_ready": True, "last_scraped": at("01-30")} for t in TICKERS
+    ]).execute()
 
 
 @pytest.fixture
-def fake(monkeypatch):
-    fake = FakeDB()
-    for name in ("get_all_tracked_tickers", "search_articles", "get_sentiment_rows"):
-        monkeypatch.setattr(sentiment_service.db, name, getattr(fake, name))
-    monkeypatch.setattr(sentiment_service, "_model_labels",
-                        lambda: (set(SECTOR_LABELS), set(REGION_LABELS)))
-    return fake
+def frozen(monkeypatch):
+    """The service's clock reads NOW."""
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
+    monkeypatch.setattr(sentiment_service, "datetime", Frozen)
 
 
-def search(q="export controls", days=30, min_confidence=0.25):
-    return sentiment_service.search_keyword(q, days, min_confidence)
+def window(days: int) -> tuple[datetime, datetime]:
+    return sentiment_service.window_start(NOW, days), NOW
 
 
-def by_ticker(result):
-    return {t.ticker: t for t in result.tickers}
+def search(q: str, days: int = 30, min_confidence: float = 0.25, mode: str = "auto"):
+    return sentiment_service.search_keyword(q, days, min_confidence, mode)
 
 
-# ── theme view ─────────────────────────────────────────────────────────────────
+def by_affected(rows: list[dict]) -> dict[str, dict]:
+    return {r["affected"]: r for r in rows}
 
-def test_article_naming_two_tickers_counts_for_both(fake):
-    fake.ticker("NVDA")
-    fake.ticker("AAPL")
-    fake.article(1, [("NVDA", 0.5, 0.9), ("AAPL", -0.3, 0.8)])
 
-    result = search()
+# ── search_sentiment (db layer, explicit windows) ──────────────────────────────
+
+def test_more_than_a_page_of_matches_gives_exact_counts(corpus):
+    found = db.search_sentiment("zqbulk", *window(30), 0.25, 20)
+
+    assert found["total_matches"] == BULK
+    assert by_affected(found["per_affected"])["ZZKC"] == {
+        "affected": "ZZKC", "match_count": BULK, "mean_score": 0.1, "avg_conf": 0.5}
+    assert sum(d["count"] for d in found["daily"]) == BULK
+    assert {d["date"]: d["count"] for d in found["daily"]}["2001-01-10"] == BULK
+    assert len(found["top_articles"]) == 20
+
+
+def test_only_articles_in_the_window_with_tags_match(corpus):
+    found = db.search_sentiment("zqvortex", *window(30), 0.25, 20)
+
+    ids = {a["id"] for a in found["top_articles"]}
+    assert ids == {corpus["a1"], corpus["a2"], corpus["a3"]}   # not a4 (too old), a5 (no tags)
+    assert found["total_matches"] == 3
+
+    longer = db.search_sentiment("zqvortex", *window(90), 0.25, 20)
+    assert longer["total_matches"] == 4                         # a4 is inside 90 days
+
+
+def test_window_bounds_are_inclusive(corpus):
+    a1 = datetime.fromisoformat(ARTICLES["a1"][0])
+    found = db.search_sentiment("zqvortex", a1, a1, 0.25, 20)
+    assert [a["id"] for a in found["top_articles"]] == [corpus["a1"]]
+
+
+def test_stopwords_only_match_nothing_without_an_error(corpus):
+    found = db.search_sentiment("the", *window(7), 0.25, 20)
+    assert found["total_matches"] == 0
+    assert found["per_affected"] == found["baseline"] == found["top_articles"] == []
+    assert [d["count"] for d in found["daily"]] == [0] * 7
+
+
+@pytest.mark.parametrize("q", ["-zqvortex", "-zqvortex -zqbulk", "-zqvortex OR zqbulk"])
+def test_a_query_of_only_exclusions_is_refused(corpus, q):
+    with pytest.raises(APIError) as e:
+        db.search_sentiment(q, *window(30), 0.25, 20)
+    assert e.value.code == "22023"
+
+
+def test_an_exclusion_with_a_word_is_fine(corpus):
+    found = db.search_sentiment("zqvortex -rules", *window(30), 0.25, 20)
+    assert found["total_matches"] == 2                          # a2's body says "rules"
+
+
+# ── sector_sentiment (db layer) ────────────────────────────────────────────────
+
+def test_sector_sentiment_more_than_a_page_of_rows(corpus):
+    found = db.sector_sentiment(["ZZKC"], *window(30), 0.25)
+    assert found["total_matches"] == BULK
+    assert found["per_affected"][0]["count"] == BULK
+
+
+def test_sector_sentiment_numbers(corpus):
+    found = db.sector_sentiment(["ZZKA", "ZZKB"], *window(30), 0.25)
+
+    # Any confidence, in the window: a1 a2 a3 o1 o2 o3 o4 (a4 is too old)
+    assert found["total_matches"] == 7
+    zzka = by_affected(found["per_affected"])["ZZKA"]
+    assert zzka["count"] == 4                                   # a1 a3 o1 o4; a2 o2 below .25
+    assert zzka["mean"] == pytest.approx((.6 + .4 - .2 + .5) / 4)
+    # Last 7 UTC days start 01-25: o4 .5; the 7 before: a1 .6 (a2's tag is below .25)
+    assert (zzka["last7_mean"], zzka["prev7_mean"]) == (pytest.approx(.5), pytest.approx(.6))
+
+
+# ── Theme view (service, frozen clock) ─────────────────────────────────────────
+
+def test_theme_numbers_match_a_hand_calculation(corpus, frozen):
+    result = search("zqvortex")
 
     assert result.match_type == "theme"
-    assert result.total_matches == 1
-    rows = by_ticker(result)
-    assert (rows["NVDA"].match_count, rows["AAPL"].match_count) == (1, 1)
-    assert (rows["NVDA"].mean_in_matches, rows["AAPL"].mean_in_matches) == (0.5, -0.3)
-    assert [(s.affected, s.kind) for s in result.articles[0].sentiments] == [
-        ("NVDA", "ticker"), ("AAPL", "ticker"),  # highest confidence first
-    ]
+    assert result.total_matches == 3
+    rows = {r.ticker: r for r in result.tickers}
+    assert list(rows) == ["ZZKA", "ZZKB"]                       # equal counts: by ticker
+    # ZZKA: a1 .6, a3 .4 (a2's .2 tag is below .25); other news o1 -.2, o4 .5
+    assert (rows["ZZKA"].match_count, rows["ZZKA"].mean_in_matches) == (2, 0.5)
+    assert rows["ZZKA"].avg_confidence == 0.8
+    assert (rows["ZZKA"].mean_in_other_news, rows["ZZKA"].other_news_count) == (0.15, 2)
+    assert rows["ZZKA"].gap == 0.35
+    # ZZKB: a1 -.4, a2 .5; other news o3 .1
+    assert (rows["ZZKB"].match_count, rows["ZZKB"].mean_in_matches) == (2, 0.05)
+    assert (rows["ZZKB"].mean_in_other_news, rows["ZZKB"].gap) == (0.1, -0.05)
 
 
-def test_gap_matches_a_hand_calculation(fake):
-    fake.ticker("NVDA")
-    fake.article(1, [("NVDA", 0.6, 0.9)])
-    fake.article(2, [("NVDA", 0.2, 0.7)])
-    for aid, score in [(3, 0.1), (4, -0.3), (5, -0.1)]:
-        fake.article(aid, [("NVDA", score, 0.8)], matches=False)
+def test_an_article_naming_two_tickers_counts_for_both(corpus, frozen):
+    result = search("zqvortex")
+    a1 = next(a for a in result.articles if a.id == str(corpus["a1"]))
 
-    nvda = by_ticker(search())["NVDA"]
-
-    # in matches: (0.6 + 0.2) / 2 = 0.4; other news: (0.1 - 0.3 - 0.1) / 3 = -0.1
-    assert nvda.match_count == 2
-    assert nvda.mean_in_matches == pytest.approx(0.4)
-    assert nvda.mean_in_other_news == pytest.approx(-0.1)
-    assert nvda.other_news_count == 3
-    assert nvda.gap == pytest.approx(0.5)
-    assert nvda.avg_confidence == pytest.approx(0.8)
+    named = {s.affected for s in a1.sentiments if s.kind == "ticker"}
+    assert named == {"ZZKA", "ZZKB"}
+    # ...and it's left out of both tickers' "other news"
+    rows = {r.ticker: r for r in result.tickers}
+    assert rows["ZZKA"].other_news_count == 2 and rows["ZZKB"].other_news_count == 1
 
 
-def test_confidence_filter_excludes_rows_from_every_number(fake):
-    fake.ticker("NVDA")
-    fake.article(1, [("NVDA", 0.8, 0.9)])
-    fake.article(2, [("NVDA", -1.0, 0.1)])                 # below 0.25: ignored
-    fake.article(3, [("NVDA", 0.2, 0.6)], matches=False)
-    fake.article(4, [("NVDA", -1.0, 0.2)], matches=False)  # below 0.25: ignored
+def test_untracked_tickers_and_labels_never_become_ticker_rows(corpus, frozen):
+    result = search("zqvortex")
 
-    nvda = by_ticker(search(min_confidence=0.25))["NVDA"]
-
-    assert (nvda.match_count, nvda.mean_in_matches) == (1, 0.8)
-    assert (nvda.other_news_count, nvda.mean_in_other_news) == (1, 0.2)
-    assert nvda.gap == pytest.approx(0.6)
-
-
-def test_other_news_excludes_every_matching_article(fake):
-    fake.ticker("NVDA")
-    fake.ticker("AAPL")
-    fake.article(1, [("NVDA", 0.9, 0.9)])
-    # Matches through AAPL; its NVDA row is below the threshold, so it counts for
-    # neither side: still a matching article, never "other news"
-    fake.article(2, [("AAPL", 0.1, 0.9), ("NVDA", -0.9, 0.2)])
-    fake.article(3, [("NVDA", 0.1, 0.9)], matches=False)
-
-    nvda = by_ticker(search())["NVDA"]
-
-    assert nvda.match_count == 1
-    assert (nvda.other_news_count, nvda.mean_in_other_news) == (1, 0.1)
-
-
-def test_gap_is_none_when_ticker_has_no_other_news(fake):
-    fake.ticker("NVDA")
-    fake.article(1, [("NVDA", 0.4, 0.9)])
-
-    nvda = by_ticker(search())["NVDA"]
-
-    assert nvda.mean_in_other_news is None
-    assert nvda.gap is None
-    assert nvda.other_news_count == 0
-
-
-def test_sectors_and_regions_go_to_related_never_tickers(fake):
-    fake.ticker("NVDA")
-    fake.article(1, [("Technology", 0.3, 0.6), ("China", -0.5, 0.5), ("NVDA", 0.2, 0.9)])
-    fake.article(2, [("Technology", 0.1, 0.6)])
-
-    result = search()
-
-    assert [t.ticker for t in result.tickers] == ["NVDA"]
+    assert "ZZKU" not in {r.ticker for r in result.tickers}
     assert [(r.name, r.kind, r.match_count, r.mean) for r in result.related] == [
-        ("Technology", "sector", 2, 0.2),
-        ("China", "region", 1, -0.5),
-    ]
-    kinds = {s.affected: s.kind for a in result.articles for s in a.sentiments}
-    assert kinds == {"Technology": "sector", "China": "region", "NVDA": "ticker"}
+        ("China", "region", 1, 0.2), ("Technology", "sector", 1, 0.3)]
+    a1 = next(a for a in result.articles if a.id == str(corpus["a1"]))
+    # Most confident first, ties by name
+    assert [(s.affected, s.kind) for s in a1.sentiments] == [
+        ("ZZKA", "ticker"), ("ZZKU", "other"), ("ZZKB", "ticker"),
+        ("Technology", "sector"), ("China", "region")]
 
 
-def test_untracked_and_unknown_tickers_are_left_out(fake):
-    fake.ticker("NVDA")
-    fake.ticker("AMD", status="untracked")
-    fake.article(1, [("NVDA", 0.2, 0.9), ("AMD", 0.5, 0.9), ("GOOGL", 0.4, 0.9)])
+def test_total_matches_does_not_depend_on_min_confidence(corpus, frozen):
+    strict = search("zqvortex", min_confidence=0.25)
+    everything = search("zqvortex", min_confidence=0)
 
-    result = search()
-
-    assert [t.ticker for t in result.tickers] == ["NVDA"]
-    assert result.related == []
-    kinds = {s.affected: s.kind for s in result.articles[0].sentiments}
-    assert kinds == {"NVDA": "ticker", "AMD": "other", "GOOGL": "other"}
-    # the baseline only asks for tracked tickers found in the matches
-    assert fake.calls["get_sentiment_rows"] == 1
+    assert strict.total_matches == everything.total_matches == 3
+    assert [d.count for d in strict.daily] == [d.count for d in everything.daily]
+    # ...but the numbers do: a2's .2 tag and o2's 0 count now
+    zzka = {r.ticker: r for r in everything.tickers}["ZZKA"]
+    assert (zzka.match_count, zzka.mean_in_matches) == (3, 0.4)
+    assert (zzka.mean_in_other_news, zzka.other_news_count) == (0.1, 3)
 
 
-def test_pending_ticker_is_flagged(fake):
-    fake.ticker("NVDA")
-    fake.ticker("MU", ready=False)
-    fake.article(1, [("NVDA", 0.2, 0.9), ("MU", 0.4, 0.9)])
+def test_title_matches_rank_first_then_newest(corpus, frozen):
+    result = search("zqvortex")
 
-    rows = by_ticker(search())
-
-    assert rows["MU"].pending is True
-    assert rows["NVDA"].pending is False
+    # a1 and a3 match in the title with equal rank, so the newer comes first; a2
+    # only in the body
+    assert [(a.id, a.title_match) for a in result.articles] == [
+        (str(corpus["a1"]), True), (str(corpus["a3"]), True), (str(corpus["a2"]), False)]
 
 
-def test_matching_does_not_depend_on_min_confidence(fake):
-    # Article 2's only tag is below 0.5: at 0.5 it still matches and is listed, with
-    # no sentiments, but it no longer feeds any number
-    fake.ticker("NVDA")
-    fake.article(1, [("NVDA", 0.4, 0.9)], days_ago=1)
-    fake.article(2, [("NVDA", -0.6, 0.3)], days_ago=2)
+@pytest.mark.parametrize("days", [7, 30, 90])
+def test_daily_has_exactly_one_bar_per_day_ending_today(corpus, frozen, days):
+    result = search("zqvortex", days=days)
 
-    loose, strict = search(min_confidence=0.25), search(min_confidence=0.5)
-
-    for result in (loose, strict):
-        assert result.total_matches == 2
-        assert sum(d.count for d in result.daily) == 2
-        assert sorted(a.id for a in result.articles) == ["1", "2"]
-    assert {a.id: len(a.sentiments) for a in strict.articles} == {"1": 1, "2": 0}
-    assert by_ticker(loose)["NVDA"].match_count == 2
-    assert by_ticker(strict)["NVDA"].match_count == 1
+    assert len(result.daily) == days
+    assert result.daily[-1].date == "2001-01-31"
+    first = (NOW - timedelta(days=days - 1)).date().isoformat()
+    assert result.daily[0].date == first
+    assert sum(d.count for d in result.daily) == result.total_matches
 
 
-def test_articles_rank_title_match_then_rank_then_newest(fake):
-    fake.ticker("NVDA")
-    fake.article(1, [("NVDA", 0.1, 0.9)], rank=0.9, days_ago=1)
-    fake.article(2, [("NVDA", 0.1, 0.9)], rank=0.1, title_match=True, days_ago=3)
-    fake.article(3, [("NVDA", 0.1, 0.9)], rank=0.5, days_ago=1)
-    fake.article(4, [("NVDA", 0.1, 0.9)], rank=0.5, days_ago=0.5)
-
-    ids = [a.id for a in search().articles]
-
-    assert ids == ["2", "1", "4", "3"]
+def test_daily_counts_by_utc_day(corpus, frozen):
+    counts = {d.date: d.count for d in search("zqvortex").daily if d.count}
+    assert counts == {"2001-01-03": 1, "2001-01-20": 1, "2001-01-21": 1}
 
 
-def test_tickers_sorted_by_match_count(fake):
-    for t in ("AAPL", "NVDA", "MU"):
-        fake.ticker(t)
-    fake.article(1, [("NVDA", 0.1, 0.9), ("MU", 0.1, 0.9)])
-    fake.article(2, [("NVDA", 0.1, 0.9), ("AAPL", 0.1, 0.9)])
-    fake.article(3, [("NVDA", 0.1, 0.9), ("MU", 0.1, 0.9)])
-
-    assert [t.ticker for t in search().tickers] == ["NVDA", "MU", "AAPL"]
+def test_more_than_a_page_of_matches_through_the_service(corpus, frozen):
+    result = search("zqbulk")
+    assert result.total_matches == BULK
+    assert [(r.ticker, r.match_count) for r in result.tickers] == [("ZZKC", BULK)]
 
 
-def test_daily_covers_every_utc_date_in_the_window(fake):
-    fake.ticker("NVDA")
-    fake.article(1, [("NVDA", 0.1, 0.9)], days_ago=1)
-    fake.article(2, [("NVDA", 0.1, 0.9)], days_ago=1)
+# ── Sector view vs mode=theme (service, frozen clock) ──────────────────────────
 
-    daily = search(days=7).daily
-
-    dates = [d.date for d in daily]
-    today = datetime.now(timezone.utc).date()
-    assert dates == [str(today - timedelta(days=n)) for n in range(7, -1, -1)]
-    assert sum(d.count for d in daily) == 2
-    assert all(d.count == 0 for d in daily if d.date != ago(1)[:10])
-
-
-def test_mixed_iso8601_timestamps_parse_as_utc(fake):
-    fake.ticker("NVDA")
-    two_days = datetime.now(timezone.utc) - timedelta(days=2)
-    five_days = datetime.now(timezone.utc) - timedelta(days=5)
-    # fractional seconds first, then whole seconds: one inferred format can't read both
-    fake.article(1, [("NVDA", 0.2, 0.9)],
-                 timestamp=two_days.strftime("%Y-%m-%dT%H:%M:%S.") + "1733+00:00")
-    fake.article(2, [("NVDA", 0.4, 0.9)],
-                 timestamp=five_days.strftime("%Y-%m-%dT%H:%M:%S+00:00"))
-
-    result = search()
-
-    assert result.total_matches == 2
-    assert all(a.timestamp.utcoffset() == timedelta(0) for a in result.articles)
-    counted = {d.date: d.count for d in result.daily if d.count}
-    assert counted == {str(two_days.date()): 1, str(five_days.date()): 1}
-
-
-def test_no_matches_gives_empty_lists_and_zero_days(fake):
-    fake.ticker("NVDA", last_scraped=ago(1))
-
-    result = search(days=7)
-
-    assert result.total_matches == 0
-    assert result.tickers == result.related == result.articles == []
-    assert len(result.daily) == 8 and all(d.count == 0 for d in result.daily)
-    assert fake.calls == {"tracked": 1, "search_articles": 1}  # no baseline needed
-
-
-def test_theme_uses_one_search_and_one_baseline_query(fake):
-    for t in ("NVDA", "AAPL", "MU"):
-        fake.ticker(t)
-    fake.article(1, [("NVDA", 0.1, 0.9), ("AAPL", 0.1, 0.9), ("MU", 0.1, 0.9)])
-
-    search()
-
-    assert fake.calls == {"tracked": 1, "search_articles": 1, "get_sentiment_rows": 1}
-
-
-def test_last_updated_is_latest_scrape_of_tracked_tickers(fake):
-    fake.ticker("NVDA", last_scraped="2026-11-27T15:35:00+00:00")
-    fake.ticker("AAPL", last_scraped="2026-11-28T07:03:08.1733+00:00")
-    fake.ticker("MU", last_scraped=None)
-    fake.ticker("AMD", status="untracked", last_scraped="2026-12-01T00:00:00+00:00")
-
-    assert search().last_updated == datetime(2026, 11, 28, 7, 3, 8, 173300, tzinfo=timezone.utc)
-
-
-def test_last_updated_is_none_when_nothing_was_scraped(fake):
-    fake.ticker("MU", ready=False)
-    assert search().last_updated is None
-
-
-# ── sector view ────────────────────────────────────────────────────────────────
-
-@pytest.fixture
-def tech_sector(fake):
-    fake.ticker("NVDA")
-    fake.ticker("ASML")
-    fake.ticker("MU", ready=False)
-    fake.ticker("XOM", sector="Energy")
-    fake.article(1, [("NVDA", 0.8, 0.9)], days_ago=1, matches=False)
-    fake.article(2, [("NVDA", 0.4, 0.9)], days_ago=20, matches=False)
-    fake.article(3, [("ASML", 0.5, 0.9)], days_ago=2, matches=False)
-    fake.article(4, [("ASML", 0.3, 0.9)], days_ago=5, matches=False)
-    fake.article(5, [("ASML", -0.2, 0.9)], days_ago=10, matches=False)
-    fake.article(6, [("ASML", -1.0, 0.1)], days_ago=3, matches=False)  # below 0.25
-    fake.article(7, [("Technology", 0.1, 0.6)], days_ago=4, matches=False)
-    fake.article(8, [("XOM", 0.9, 0.9)], days_ago=1, matches=False)    # another sector
-    return fake
-
-
-def test_sector_view_numbers(tech_sector):
-    result = search("Technology", days=30)
+def test_an_exact_sector_name_gives_the_sector_view(corpus, frozen):
+    result = search(TEST_SECTOR.lower())
 
     assert result.match_type == "sector"
-    rows = {r.ticker: r for r in result.sector_rows}
-    assert list(rows) == ["ASML", "NVDA", "MU"]  # by article_count, highest first
-    # ASML: mean (0.5 + 0.3 - 0.2) / 3 = 0.2; trend (0.5 + 0.3) / 2 - (-0.2) = 0.6
-    assert rows["ASML"].mean == pytest.approx(0.2)
-    assert rows["ASML"].article_count == 3
-    assert rows["ASML"].trend_7d == pytest.approx(0.6)
-    # NVDA: mean (0.8 + 0.4) / 2 = 0.6; vs the other names with data (ASML): 0.6 - 0.2
-    assert rows["NVDA"].mean == pytest.approx(0.6)
-    assert rows["NVDA"].vs_sector == pytest.approx(0.4)
-    assert rows["ASML"].vs_sector == pytest.approx(-0.4)
-    assert result.sector.sectors == ["Technology"]
-    assert result.sector.model_label == "Technology"
-    assert (result.sector.article_count, result.sector.mean) == (1, 0.1)
-    # every article in the window naming the sector's tickers or its label, any
-    # confidence: 1-7 (XOM is another sector)
+    assert result.sector.sectors == [TEST_SECTOR] and result.sector.model_label is None
     assert result.total_matches == 7
-    assert tech_sector.calls == {"tracked": 1, "get_sentiment_rows": 1}  # no search RPC
+    rows = {r.ticker: r for r in result.sector_rows}
+    assert list(rows) == ["ZZKA", "ZZKB"]                       # not ZZKU: untracked
+    # ZZKA: a1 .6, a3 .4, o1 -.2, o4 .5; ZZKB: a1 -.4, a2 .5, o3 .1
+    assert (rows["ZZKA"].article_count, rows["ZZKA"].mean) == (4, 0.325)
+    assert (rows["ZZKB"].article_count, rows["ZZKB"].mean) == (3, 0.0667)
+    assert (rows["ZZKA"].vs_sector, rows["ZZKB"].vs_sector) == (0.2583, -0.2583)
+    assert (rows["ZZKA"].trend_7d, rows["ZZKB"].trend_7d) == (-0.1, None)
 
 
-def test_sector_trend_and_vs_sector_none_cases(tech_sector):
-    rows = {r.ticker: r for r in search("Technology", days=30).sector_rows}
-
-    # NVDA has news this week but none in the week before
-    assert rows["NVDA"].trend_7d is None
-    # MU has no news at all
-    mu = rows["MU"]
-    assert (mu.mean, mu.avg_confidence, mu.trend_7d, mu.vs_sector) == (None, None, None, None)
-    assert (mu.article_count, mu.pending) == (0, True)
+def test_a_7_day_window_still_gets_a_14_day_trend(corpus, frozen):
+    zzka = {r.ticker: r for r in search(TEST_SECTOR, days=7).sector_rows}["ZZKA"]
+    assert (zzka.article_count, zzka.mean, zzka.trend_7d) == (1, 0.5, -0.1)
 
 
-def test_vs_sector_is_none_with_no_other_names_with_data(fake):
-    fake.ticker("NVDA")
-    fake.ticker("MU", ready=False)
-    fake.article(1, [("NVDA", 0.5, 0.9)], matches=False)
-
-    rows = {r.ticker: r for r in search("Technology").sector_rows}
-
-    assert rows["NVDA"].mean == 0.5
-    assert rows["NVDA"].vs_sector is None
+def test_part_of_a_sector_name_is_a_theme(corpus, frozen):
+    result = search("Zz Test")
+    assert result.match_type == "theme"
+    assert result.total_matches == 1                            # s1's title
 
 
-def test_sector_trend_uses_14_days_even_when_days_is_7(tech_sector):
-    rows = {r.ticker: r for r in search("Technology", days=7).sector_rows}
-
-    assert rows["ASML"].trend_7d == pytest.approx(0.6)
-    assert rows["ASML"].mean == pytest.approx(0.4)  # mean itself stays within 7 days
-    assert rows["NVDA"].mean == pytest.approx(0.8)
+def test_mode_theme_searches_text_even_for_a_sector_name(corpus, frozen):
+    result = search(TEST_SECTOR, mode="theme")
+    assert result.match_type == "theme"
+    assert result.total_matches == 1 and result.sector is None
 
 
-def test_sector_total_matches_does_not_depend_on_min_confidence(tech_sector):
-    loose, strict = search("Technology", min_confidence=0.25), search("Technology",
-                                                                      min_confidence=0.95)
-    assert loose.total_matches == strict.total_matches == 7
-    assert all(r.mean is None for r in strict.sector_rows)
+def test_no_nan_anywhere(corpus, frozen):
+    # ZZKB has no trend; the sector has no model label
+    for result in (search("zqvortex"), search(TEST_SECTOR)):
+        values = list(_floats(result.model_dump()))
+        assert values and not any(math.isnan(v) or math.isinf(v) for v in values)
 
 
-def test_sector_without_a_model_label(fake):
-    fake.ticker("NEM", sector="Basic Materials")
-    fake.article(1, [("NEM", 0.3, 0.9)], matches=False)
+def _floats(value):
+    if isinstance(value, float):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _floats(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _floats(v)
 
-    result = search("basic materials")
 
-    assert result.match_type == "sector"
-    assert result.sector.model_label is None
-    assert (result.sector.article_count, result.sector.mean) == (0, None)
-    assert result.sector_rows[0].mean == 0.3
+# ── Router (real login) ────────────────────────────────────────────────────────
+
+def _get(**params):
+    client = client_for(sentiment_search.router)
+    return client.get("/api/sentiment/search", params=params,
+                      headers=auth_header(token_for("viewer")))
 
 
-def test_model_label_covers_every_sector_mapping_to_it(fake):
-    fake.ticker("AMZN", sector="Consumer Cyclical")
-    fake.ticker("KO", sector="Consumer Defensive")
-    fake.ticker("NVDA")
+def test_a_query_of_only_exclusions_is_a_422_with_the_reason(corpus, frozen):
+    r = _get(q="-zqvortex")
+    assert r.status_code == 422
+    assert "only of exclusions" in r.json()["detail"]
 
-    result = search("consumer")
 
-    assert result.match_type == "sector"
-    assert result.sector.sectors == ["Consumer Cyclical", "Consumer Defensive"]
-    assert result.sector.model_label == "Consumer"
-    assert sorted(r.ticker for r in result.sector_rows) == ["AMZN", "KO"]
+def test_stopwords_only_is_an_empty_200(corpus, frozen):
+    r = _get(q="the", days=7)
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["total_matches"], len(body["daily"]), body["articles"]) == (0, 7, [])
+
+
+def test_query_is_stripped_and_defaults_apply(corpus, frozen):
+    r = _get(q="  zqvortex  ")
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["query"], body["days"], body["min_confidence"]) == ("zqvortex", 30, 0.25)
+    assert body["total_matches"] == 3
+
+
+def test_mode_reaches_the_service(corpus, frozen):
+    assert _get(q=TEST_SECTOR).json()["match_type"] == "sector"
+    assert _get(q=TEST_SECTOR, mode="theme").json()["match_type"] == "theme"
+
+
+@pytest.mark.parametrize("params", [
+    {"q": ""},
+    {"q": "   "},
+    {"q": "x" * 101},
+    {"q": "tariff", "days": 14},
+    {"q": "tariff", "min_confidence": 1.5},
+    {"q": "tariff", "mode": "sector"},
+])
+def test_422_for_invalid_params(params):
+    assert _get(**params).status_code == 422
+
+
+# ── Pure logic (no database) ───────────────────────────────────────────────────
+
+SECTOR_LABELS = {"Technology", "Consumer", "Energy"}
 
 
 @pytest.mark.parametrize("q, expected", [
     ("Technology", ["Technology"]),          # exact
     ("technology", ["Technology"]),          # case-insensitive
-    ("Tech", ["Technology"]),                # unique prefix
     ("Consumer", ["Consumer Cyclical", "Consumer Defensive"]),  # model label
-    ("Consumer C", ["Consumer Cyclical"]),   # unique prefix with a space
-    ("Cons", []),                            # prefix of two sectors: ambiguous → theme
-    ("Te", []),                              # prefix under 3 characters
+    ("Tech", []),                            # part of a name is a theme
+    ("Consumer C", []),
+    ("health", []),
     ("Energy", []),                          # a model label with no tracked sector
     ("tariff", []),
 ])
-def test_match_sectors(q, expected):
+def test_match_sectors_is_exact(q, expected):
     tracked = {"Technology", "Consumer Cyclical", "Consumer Defensive", "Basic Materials"}
     assert sentiment_service._match_sectors(q, tracked, SECTOR_LABELS) == expected
 
@@ -455,70 +432,46 @@ def test_sector_map_targets_real_model_labels():
     assert "China" in region_labels and not sector_labels & region_labels
 
 
-# ── no NaN anywhere ────────────────────────────────────────────────────────────
-
-def floats(value):
-    if isinstance(value, float):
-        yield value
-    elif isinstance(value, dict):
-        for v in value.values():
-            yield from floats(v)
-    elif isinstance(value, list):
-        for v in value:
-            yield from floats(v)
-
-
-@pytest.mark.parametrize("q", ["export controls", "Technology"])
-def test_no_nan_in_output(tech_sector, q):
-    # Sparse data on purpose: tickers with no other news, MU with no news at all
-    tech_sector.ticker("AAPL")
-    tech_sector.article(20, [("AAPL", 0.2, 0.9), ("China", 0.1, 0.4)])
-
-    result = search(q, days=7)
-
-    values = list(floats(result.model_dump()))
-    assert values and not any(math.isnan(v) or math.isinf(v) for v in values)
-    assert "NaN" not in result.model_dump_json()
-
-
-# ── router ─────────────────────────────────────────────────────────────────────
-
-def make_client(user=None):
-    app = FastAPI()
-    app.include_router(sentiment_search.router)
-    if user is not None:
-        app.dependency_overrides[get_current_user] = lambda: user
-    return TestClient(app)
-
-
-def test_401_without_a_token(fake):
-    response = make_client().get("/api/sentiment/search", params={"q": "tariff"})
-    assert response.status_code == 401
-    assert fake.calls == {}
-
-
-@pytest.mark.parametrize("params", [
-    {"q": ""},
-    {"q": "   "},
-    {"q": "x" * 101},
-    {"q": "tariff", "days": 14},
-    {"q": "tariff", "min_confidence": 1.5},
+@pytest.mark.parametrize("end, days, start", [
+    ("2026-12-14T15:30:00+00:00", 7, "2026-12-08T00:00:00+00:00"),
+    ("2026-12-14T15:30:00+00:00", 1, "2026-12-14T00:00:00+00:00"),
+    ("2026-12-14T00:00:00+00:00", 30, "2026-11-15T00:00:00+00:00"),
+    ("2026-03-01T10:00:00+00:00", 2, "2026-02-28T00:00:00+00:00"),
+    # 00:30 in UTC+1 is still the 13th in UTC
+    ("2026-12-14T00:30:00+01:00", 7, "2026-12-07T00:00:00+00:00"),
 ])
-def test_422_for_invalid_params(fake, params):
-    response = make_client({"email": "a@kancil.test"}).get("/api/sentiment/search", params=params)
-    assert response.status_code == 422
-    assert fake.calls == {}
+def test_window_start_is_midnight_utc_days_minus_one_before(end, days, start):
+    result = sentiment_service.window_start(datetime.fromisoformat(end), days)
+    assert result == datetime.fromisoformat(start)
+    assert result.tzinfo == timezone.utc
 
 
-def test_query_is_stripped_and_defaults_apply(fake):
-    fake.ticker("NVDA")
-    fake.article(1, [("NVDA", 0.4, 0.9)])
+def test_oldest_scrape_is_the_oldest_ready_ticker():
+    rows = [
+        {"sentiment_ready": True, "last_scraped": "2026-12-06T12:58:54.74836+00:00"},
+        {"sentiment_ready": True, "last_scraped": "2026-11-29T01:03:08Z"},
+        {"sentiment_ready": False, "last_scraped": "2026-01-01T00:00:00Z"},   # first scrape
+        {"sentiment_ready": True, "last_scraped": None},
+    ]
+    assert sentiment_service.oldest_scrape(rows) == datetime(2026, 11, 29, 1, 3, 8,
+                                                             tzinfo=timezone.utc)
 
-    response = make_client({"email": "a@kancil.test"}).get(
-        "/api/sentiment/search", params={"q": "  export controls  "}
-    )
 
-    assert response.status_code == 200
-    body = response.json()
-    assert (body["query"], body["days"], body["min_confidence"]) == ("export controls", 30, 0.25)
-    assert body["tickers"][0]["ticker"] == "NVDA"
+def test_oldest_scrape_is_none_without_a_ready_scraped_ticker():
+    assert sentiment_service.oldest_scrape([]) is None
+    assert sentiment_service.oldest_scrape(
+        [{"sentiment_ready": False, "last_scraped": "2026-01-01T00:00:00Z"},
+         {"sentiment_ready": True, "last_scraped": None}]) is None
+
+
+@pytest.mark.parametrize("value, expected", [
+    (-0.05495, -0.055),          # half-way on the decimal value, not its binary one
+    (0.13495, 0.135),
+    (-0.11315, -0.1132),         # half to even
+    (-0.29445, -0.2944),
+    (0.3333333, 0.3333),
+    (None, None),
+    (float("nan"), None),
+])
+def test_rounding(value, expected):
+    assert sentiment_service._r(value) == expected
