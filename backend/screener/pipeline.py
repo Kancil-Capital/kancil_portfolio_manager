@@ -7,6 +7,7 @@ member of any pathway (OR). Results are cached in memory per config.
 """
 
 import threading
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -26,7 +27,7 @@ MIN_REPORTS = {"revenue_cagr_3y": 4, "eps_growth": 2, "operating_margin_change":
 class PathwayResult(BaseModel):
     id: str
     label: str
-    status: Literal["member", "not_member", "undetermined"]
+    status: Literal["member", "not_member", "off"]
     results: list[FilterResult]
 
 
@@ -68,35 +69,40 @@ def missing_reason(metric: str, data: CompanyData) -> str:
     periods = (data.snapshot or {}).get("reporting_periods") or 0
     if periods < (needed := MIN_REPORTS.get(metric, 0)):
         return f"needs {needed} annual reports, has {periods}"
+    interest, debt = data.line("income", "Interest Expense"), data.line("balance", "Total Debt")
+    if metric == "interest_cover" and (interest == 0 or (interest is None and debt == 0)):
+        return "no interest to cover"
     return "missing from Yahoo's data"
 
 
 def _evaluate(f: Filter, data: CompanyData, values: dict, filter_id: str) -> FilterResult:
     m = REGISTRY[f.metric]
-    return evaluate(f, values[f.metric], data.row["region"], label=m.label, unit=m.unit,
-                    filter_id=filter_id, missing_reason=missing_reason(f.metric, data))
+    r = evaluate(f, values[f.metric], data.row["region"], label=m.label, unit=m.unit,
+                 filter_id=filter_id, missing_reason=missing_reason(f.metric, data))
+    return r if f.enabled else r.model_copy(update={"enabled": False, "effect": "none"})
 
 
-def pathway_status(results: list[FilterResult]) -> str:
-    hard = [r for r in results if r.mode == "hard"]
-    if any(r.outcome == "FAIL" or r.effect == "exclude" for r in hard):
-        return "not_member"
-    return "undetermined" if any(r.effect == "flag" for r in hard) else "member"
+def pathway_status(results: list[FilterResult], enabled: bool = True) -> str:
+    """Member if it has an enabled hard condition and none of them blocks. A hard
+    UNKNOWN blocks only when its missing rule is exclude; with flag it qualifies, flagged."""
+    hard = [r for r in results if r.mode == "hard" and r.enabled]
+    if not enabled:
+        return "off"
+    return "member" if hard and all(r.effect != "exclude" for r in hard) else "not_member"
 
 
-def screen_company(config: ScreenerConfig, data: CompanyData) -> CompanyResult:
-    values = compute_all(data, config.metric_keys())
+def screen_company(config: ScreenerConfig, data: CompanyData,
+                   values: dict[str, float | None] | None = None) -> CompanyResult:
+    # Every metric, not only the ones filters use: the page shows them all
+    values = values if values is not None else compute_all(data)
     stages = {1: [], 2: []}
     for f in config.eligibility:
-        if f.enabled:
-            stages[f.stage].append(_evaluate(f, data, values, f.id))
+        stages[f.stage].append(_evaluate(f, data, values, f.id))
     pathways = []
     for p in config.pathways:
-        if p.enabled:
-            results = [_evaluate(c, data, values, f"{p.id}.{c.id}") for c in p.conditions
-                       if c.enabled]
-            pathways.append(PathwayResult(id=p.id, label=p.label, results=results,
-                                          status=pathway_status(results)))
+        results = [_evaluate(c, data, values, f"{p.id}.{c.id}") for c in p.conditions]
+        pathways.append(PathwayResult(id=p.id, label=p.label, results=results,
+                                      status=pathway_status(results, p.enabled)))
 
     def effects(stage: int) -> set[str]:
         return {r.effect for r in stages[stage]}
@@ -115,8 +121,11 @@ def screen_company(config: ScreenerConfig, data: CompanyData) -> CompanyResult:
 
 
 def run_screen(config: ScreenerConfig, companies: list[CompanyData],
-               scraped_at: str | None = None) -> ScreenerRun:
-    results = [screen_company(config, c) for c in companies]
+               scraped_at: str | None = None,
+               values: list[dict[str, float | None]] | None = None) -> ScreenerRun:
+    """values: metrics already computed per company (they don't depend on the config)."""
+    results = [screen_company(config, c, values[i] if values else None)
+               for i, c in enumerate(companies)]
     after1 = [r for r in results if r.stage1_status == "pass"]
     funnel = [
         FunnelStep(label="Active universe", count=len(results)),
@@ -145,23 +154,60 @@ def load_companies(cycle: str) -> tuple[list[CompanyData], str | None]:
     return companies, scraped
 
 
-_cache: dict[str, tuple[datetime, ScreenerRun]] = {}
-_cache_lock = threading.Lock()
+MAX_CACHED_RUNS = 64  # edits on the page produce many configs; keep the recent ones
+# cycle -> (loaded at, companies, their metric values, newest scrape)
+_companies: dict[str, tuple[datetime, list[CompanyData], list[dict], str | None]] = {}
+_runs: OrderedDict[str, ScreenerRun] = OrderedDict()
+_cache_lock = threading.Lock()  # guards the two dicts above; never held while loading
+_load_locks: dict[str, threading.Lock] = {}  # one per cycle: a single request loads it
+
+
+def _cached(cycle: str):
+    hit = _companies.get(cycle)
+    return hit if hit and datetime.now(timezone.utc) - hit[0] < CACHE_TTL else None
+
+
+def _companies_for(cycle: str) -> tuple[datetime, list[CompanyData], list[dict], str | None]:
+    """The cycle's data (DB, prices, FX) and metrics, loaded once per CACHE_TTL and
+    shared by all runs: editing a threshold only re-evaluates filters. A cold load
+    (seconds: Yahoo downloads) holds only its cycle's load lock, so requests for
+    data already cached never wait behind it."""
+    with _cache_lock:
+        if hit := _cached(cycle):
+            return hit
+        load_lock = _load_locks.setdefault(cycle, threading.Lock())
+    with load_lock:
+        with _cache_lock:
+            if hit := _cached(cycle):  # another request loaded it while we waited
+                return hit
+        companies, scraped_at = load_companies(cycle)
+        loaded = (datetime.now(timezone.utc), companies, [compute_all(c) for c in companies],
+                  scraped_at)
+        with _cache_lock:
+            _companies[cycle] = loaded
+            _runs.clear()  # runs computed from older data are stale
+        return loaded
 
 
 def get_results(config: ScreenerConfig) -> ScreenerRun:
-    """The screen for this config, from the cache when fresh. One run at a time."""
+    """The screen for any config (the YAML one or an edit from the page)."""
     key = config.model_dump_json()
+    loaded_at, companies, values, scraped_at = _companies_for(config.cycle)
     with _cache_lock:
-        cached = _cache.get(key)
-        if cached and datetime.now(timezone.utc) - cached[0] < CACHE_TTL:
-            return cached[1]
-        companies, scraped_at = load_companies(config.cycle)
-        run = run_screen(config, companies, scraped_at)
-        _cache[key] = (datetime.now(timezone.utc), run)
-        return run
+        if key in _runs:
+            _runs.move_to_end(key)
+            return _runs[key]
+    run = run_screen(config, companies, scraped_at, values)
+    with _cache_lock:
+        hit = _companies.get(config.cycle)
+        if hit and hit[0] == loaded_at:  # don't cache a run from data replaced meanwhile
+            _runs[key] = run
+            if len(_runs) > MAX_CACHED_RUNS:
+                _runs.popitem(last=False)
+    return run
 
 
 def invalidate_cache() -> None:
     with _cache_lock:
-        _cache.clear()
+        _companies.clear()
+        _runs.clear()
