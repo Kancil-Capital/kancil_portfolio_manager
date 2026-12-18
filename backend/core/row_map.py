@@ -27,6 +27,7 @@ class RowSpec:
     zero_if_missing: bool = False
     na_for_financials: bool = False
     note: str | None = None
+    scaled: bool = True  # False for per-share lines, which are not in thousands
 
     @property
     def cells(self) -> str:
@@ -53,6 +54,8 @@ ROW_MAP: tuple[RowSpec, ...] = (
             (("Other Non Operating Income Expenses",),), "as_reported", zero_if_missing=True),
     RowSpec("income_tax", "income", "Income Statement", 43, "Income Tax Expense",
             (("Tax Provision",), ("Income Tax Expense",)), "as_reported"),
+    RowSpec("diluted_eps", "income", "Income Statement", 53, "Diluted EPS Incl. Extra Items",
+            (("Diluted EPS",),), "as_reported", scaled=False),
     RowSpec("depreciation_amortization", "cashflow", "Cash Flow", 22, "Depreciation & Amort.",
             (("Depreciation And Amortization",), ("Depreciation Amortization Depletion",)),
             "positive"),
