@@ -18,8 +18,10 @@ from pydantic import BaseModel
 #   not_applicable  the line does not exist for this kind of company (e.g. COGS for a bank)
 #   currency        price currency differs from the statements' currency
 #   price_unit      price was quoted in a minor unit (pence) and was converted
+#   definition      the row uses Yahoo's definition, which can differ from Capital IQ's
 NoteKind = Literal[
     "missing", "fallback", "assumed_zero", "not_applicable", "currency", "price_unit",
+    "definition",
 ]
 
 # Company types the free-cash-flow DCF does not fit

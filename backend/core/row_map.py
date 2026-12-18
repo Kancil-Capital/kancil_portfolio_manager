@@ -1,9 +1,6 @@
 """
 core/row_map.py
 The row map: which yfinance line fills which cell of the valuation template.
-
-If the CIO changes the template, this is the only file that changes. Cells are B:D on each
-statement sheet (three fiscal years, oldest on the left, Capital IQ's "Latest on Right").
 """
 
 from dataclasses import dataclass
@@ -25,14 +22,11 @@ class RowSpec:
     sheet: str
     row: int
     capiq_label: str
-    # Alternatives tried in order. Each alternative is one or more yfinance labels that are
-    # summed, and every label must be present for the alternative to count.
     sources: tuple[tuple[str, ...], ...]
     sign: Sign
-    # A line yfinance omits when it is zero: fill 0 and note it, instead of leaving it blank
     zero_if_missing: bool = False
-    # Line does not exist for banks, insurers and REITs: a gap there is "not applicable"
     na_for_financials: bool = False
+    note: str | None = None
 
     @property
     def cells(self) -> str:
@@ -41,11 +35,14 @@ class RowSpec:
 
 ROW_MAP: tuple[RowSpec, ...] = (
     RowSpec("revenue", "income", "Income Statement", 21, "Revenue",
-            (("Total Revenue",), ("Operating Revenue",)), "positive"),
+            (("Operating Revenue",), ("Total Revenue",)), "positive"),  # equal for most companies
     RowSpec("cost_of_revenue", "income", "Income Statement", 23, "Cost Of Goods Sold",
             (("Cost Of Revenue",),), "positive", na_for_financials=True),
     RowSpec("sga", "income", "Income Statement", 26, "Selling General & Admin Exp.",
-            (("Selling General And Administration",),), "positive", na_for_financials=True),
+            (("Selling General And Administration",),), "positive", na_for_financials=True,
+            note=("As reported by Yahoo. Capital IQ strips out one-off items, so its figure can be "
+                  "lower. Yahoo's is used so that revenue - COGS - SG&A - R&D ties to its "
+                  "operating income.")),
     RowSpec("rd", "income", "Income Statement", 27, "R & D Exp.",
             (("Research And Development",),), "positive",
             zero_if_missing=True, na_for_financials=True),
@@ -74,6 +71,9 @@ ROW_MAP: tuple[RowSpec, ...] = (
              ("Change In Other Current Assets", "Change In Other Current Liabilities"),
              ("Change In Prepaid Assets",),  # LLY: matches the Capital IQ figure exactly
              ("Change In Other Current Assets",)), "as_reported"),
+    # Capital IQ capex is PP&E purchases only (LLY ties to Yahoo's "Purchase Of PPE").
+    RowSpec("capex", "cashflow", "Cash Flow", 36, "Capital Expenditure",
+            (("Purchase Of PPE",), ("Capital Expenditure",)), "negative"),
     RowSpec("cash", "balance", "Balance Sheet", 22, "Cash and Equivalents",
             (("Cash And Cash Equivalents",),
              ("Cash Cash Equivalents And Short Term Investments",)), "positive"),
