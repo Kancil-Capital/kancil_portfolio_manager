@@ -8,6 +8,7 @@ dependencies = [
     "fastapi[standard]>=0.115",
     "pydantic-settings>=2.13.1",
     "python-dotenv>=1.2.2",
+    "pyyaml>=6.0",  # screener config (config/screener_config.yaml)
     "uvicorn[standard]>=0.30",
     # Database
     "supabase>=2.0",
@@ -35,6 +36,7 @@ dependencies = [
     "selenium>=4.0",
     "lxml>=5.0",
     "pyjwt[crypto]>=2.12.1",
+    "scipy>=1.11",
 ]
 
 [tool.uv.sources]
@@ -44,7 +46,7 @@ en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/dow
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
-    "memray>=1.19.3",
+    "memray>=1.19.3; sys_platform != 'win32'",  # no Windows build; skipped there
     "pytest>=9.0.2",
     "pytest-asyncio>=0.24",
     "ruff>=0.15.8",

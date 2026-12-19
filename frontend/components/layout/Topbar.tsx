@@ -6,6 +6,8 @@ const pageTitles: Record<string, string> = {
   "/research": "Research",
   "/calendar": "Earnings Calendar",
   "/news": "News Feed",
+  "/overview": "Fund Overview",
+  "/admin": "Admin",
 };
 
 function getTitle(pathname: string): string {
@@ -16,6 +18,7 @@ function getTitle(pathname: string): string {
     const ticker = pathname.split("/")[2];
     return ticker ? ticker.toUpperCase() : "Research";
   }
+  if (pathname.startsWith("/groups/")) return "Team";
   return "Kancil Capital";
 }
 

@@ -7,7 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 import db.supabase as db
 from core import ticker_cache
 from core.config import settings
-from routers import calendar, news, research, tickers
+from routers import (
+    admin,
+    calendar,
+    groups,
+    me,
+    news,
+    overview,
+    research,
+    screener,
+    sentiment_search,
+    tickers,
+)
 from workers.scheduler import start_scheduler, stop_scheduler
 
 logging.basicConfig(
@@ -21,6 +32,11 @@ log = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     # ── Startup ────────────────────────────────────────────────────────────────
     log.info("Starting Kancil Portfolio Manager API")
+    if settings.invite_links_would_point_at_localhost:
+        log.warning(
+            "APP_URL is not set: invites are refused until it is, because their links "
+            "would point at %s", settings.app_url,
+        )
 
     from core.sentiment import get_phrase_matcher, get_sentiment_analyzer, get_spacy_nlp
     from services.pead_service import get_models
@@ -63,6 +79,12 @@ app.include_router(research.router)
 app.include_router(calendar.router)
 app.include_router(news.router)
 app.include_router(tickers.router)
+app.include_router(sentiment_search.router)
+app.include_router(me.router)
+app.include_router(groups.router)
+app.include_router(overview.router)
+app.include_router(admin.router)
+app.include_router(screener.router)
 
 
 @app.get("/api/health")
