@@ -83,7 +83,8 @@ ROW_MAP: tuple[RowSpec, ...] = (
     RowSpec("total_debt", "balance", "Balance Sheet", 71, "Total Debt",
             (("Total Debt",),
              ("Long Term Debt And Capital Lease Obligation",
-              "Current Debt And Capital Lease Obligation")), "positive"),
+              "Current Debt And Capital Lease Obligation"),
+             ("Long Term Debt And Capital Lease Obligation",)), "positive"),
 )
 
 # Prices quoted in a minor currency unit: yfinance code -> (major currency, divisor)
