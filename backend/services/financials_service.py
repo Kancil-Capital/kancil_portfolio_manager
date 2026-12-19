@@ -141,13 +141,14 @@ def _apply_sign(value: float, sign: str) -> float:
 
 def detect_model_fit(sector: str | None, industry: str | None) -> ModelFit | None:
     """Flag companies a free-cash-flow DCF does not suit."""
-    ind = (industry or "").lower()
-    if "reit" in ind:
+    ind = industry or ""
+    if sector == "Real Estate" and ind.startswith("REIT - "):
         return "reit"
-    if "insurance" in ind:
-        return "insurer"
-    if "bank" in ind:
-        return "bank"
+    if sector == "Financial Services":
+        if ind.startswith("Banks - "):
+            return "bank"
+        if ind.startswith("Insurance - "):
+            return "insurer"
     return None
 
 
@@ -177,12 +178,18 @@ def _fill_row(
                     detail="from " + " + ".join(spec.sources[used_alt]),
                 ))
             values.append(round(_apply_sign(raw, spec.sign) / (SCALE if spec.scaled else 1), 3))
+        elif col is None:
+            notes.append(DataNote(field=spec.key, period=label, kind="missing",
+                                  detail=f"no {spec.statement} statement for this year"))
+            values.append(None)
+        elif spec.na_for_financials and model_fit:
+            notes.append(DataNote(field=spec.key, period=label, kind="not_applicable"))
+            values.append(None)
         elif spec.zero_if_missing:
             notes.append(DataNote(field=spec.key, period=label, kind="assumed_zero"))
             values.append(0.0)
         else:
-            kind = "not_applicable" if (spec.na_for_financials and model_fit) else "missing"
-            notes.append(DataNote(field=spec.key, period=label, kind=kind))
+            notes.append(DataNote(field=spec.key, period=label, kind="missing"))
             values.append(None)
     if spec.note and any(v is not None for v in values):
         notes.append(DataNote(field=spec.key, kind="definition", detail=spec.note))
@@ -212,6 +219,14 @@ def _company(ticker: str, info: dict, notes: list[DataNote]) -> CompanyInfo:
             field="currency", kind="currency",
             detail=f"price in {price_cur}, statements in {reporting_cur}",
         ))
+
+    if price is None:
+        notes.append(DataNote(field="price", kind="missing"))
+    if not info.get("sharesOutstanding"):
+        notes.append(DataNote(field="shares_outstanding", kind="missing"))
+    if not info.get("sector"):
+        notes.append(DataNote(field="model_fit", kind="missing",
+                              detail="no sector, so banks, insurers and REITs are not flagged"))
 
     fye = info.get("lastFiscalYearEnd")
     return CompanyInfo(
@@ -276,8 +291,8 @@ def _utcnow() -> datetime:
 def get_financials(ticker: str) -> Financials:
     """Return the ticker's financials, from the 12-hour cache when fresh.
 
-    Raises FinancialsUnavailable. Failures are not cached, so a short Yahoo outage
-    does not stick for 12 hours.
+    Raises FinancialsUnavailable. Failures, including a result without price, shares or
+    sector, are not cached, so a short Yahoo outage does not stick for 12 hours.
     """
     key = ticker.strip().upper()
     now = _utcnow()
@@ -287,8 +302,10 @@ def get_financials(ticker: str) -> Financials:
         return cached[1]
 
     result = build_financials(key, fetch_raw(key), fetched_at=now)
-    with _cache_lock:
-        _cache[key] = (now, result)
+    c = result.company
+    if c.price is not None and c.shares_outstanding and c.sector:
+        with _cache_lock:
+            _cache[key] = (now, result)
     return result
 
 
