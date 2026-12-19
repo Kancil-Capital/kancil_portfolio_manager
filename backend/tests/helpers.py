@@ -87,6 +87,7 @@ def make_token(
         "sub": sub or str(uuid.uuid4()),
         "email": email,
         "aud": "authenticated",
+        "iss": f"{settings.supabase_url.rstrip('/')}/auth/v1",
         "role": "authenticated",
         "iat": now,
         "exp": now + expires_in,

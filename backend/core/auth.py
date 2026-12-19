@@ -31,6 +31,18 @@ def _get_jwks_client() -> jwt.PyJWKClient:
     return _jwks_client
 
 
+# Claims every token must carry. PyJWT only checks exp/aud when present, so
+# without this a token with no expiry or no subject would be accepted.
+REQUIRED_CLAIMS = ["exp", "sub", "aud"]
+
+
+def _expected_issuer() -> str | None:
+    """Supabase Auth's issuer for this project, or None if SUPABASE_URL is unset."""
+    if not settings.supabase_url:
+        return None
+    return f"{settings.supabase_url.rstrip('/')}/auth/v1"
+
+
 def verify_token(token: str) -> dict:
     """
     Verify a raw JWT string and return its claims.
@@ -41,12 +53,16 @@ def verify_token(token: str) -> dict:
 
     # Each algorithm family only ever gets its own key type, so a token can't
     # choose HS256 to be checked against a public key (algorithm confusion).
+    common = {
+        "audience": "authenticated",
+        "issuer": _expected_issuer(),
+        "options": {"require": REQUIRED_CLAIMS},
+    }
     if alg == "HS256":
+        if not settings.allow_hs256:
+            raise jwt.InvalidAlgorithmError("HS256 tokens are disabled")
         return jwt.decode(
-            token,
-            settings.supabase_jwt_secret,
-            algorithms=["HS256"],
-            audience="authenticated",
+            token, settings.supabase_jwt_secret, algorithms=["HS256"], **common
         )
     if alg in ASYMMETRIC_ALGORITHMS:
         signing_key = _get_jwks_client().get_signing_key_from_jwt(token)
@@ -54,7 +70,7 @@ def verify_token(token: str) -> dict:
             token,
             signing_key.key,
             algorithms=ASYMMETRIC_ALGORITHMS,
-            audience="authenticated",
+            **common,
         )
     raise jwt.InvalidAlgorithmError(f"Unsupported JWT algorithm: {alg}")
 

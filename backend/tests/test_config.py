@@ -31,3 +31,12 @@ def test_empty_or_short_secret_stops_startup(monkeypatch, secret):
 
 def test_a_32_character_secret_is_accepted(monkeypatch):
     assert load(monkeypatch, "x" * 32).supabase_jwt_secret == "x" * 32
+
+
+def test_hs256_can_be_disabled_only_with_a_supabase_url(monkeypatch):
+    monkeypatch.setenv("ALLOW_HS256", "false")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    with pytest.raises(ValidationError, match="needs SUPABASE_URL"):
+        load(monkeypatch, "x" * 32)
+    monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
+    assert load(monkeypatch, "x" * 32).allow_hs256 is False

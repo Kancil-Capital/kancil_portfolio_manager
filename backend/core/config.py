@@ -1,6 +1,6 @@
 from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_APP_URL = "http://localhost:3000"
@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # Required, 32+ characters: PyJWT accepts tokens signed with an empty or short
     # HS256 key, so a missing or weak secret must stop the app from starting.
     supabase_jwt_secret: str = Field(min_length=32)
+    # Set false once the project uses asymmetric signing keys, so a leaked or
+    # guessed shared secret can't mint tokens at all.
+    allow_hs256: bool = True
     alpha_vantage_api_key: str = ""
 
     cors_origins: list[str] = ["http://localhost:3000"]
@@ -32,6 +35,16 @@ class Settings(BaseSettings):
     # Path to trained XGBoost model (relative to backend/ dir)
     pead_model_path: str = "../models/pead_model.joblib"
 
+
+    @model_validator(mode="after")
+    def _a_token_method_is_configured(self) -> "Settings":
+        # With HS256 off, tokens are checked against the project's JWKS and issuer,
+        # which both come from SUPABASE_URL.
+        if not self.allow_hs256 and not self.supabase_url:
+            raise ValueError(
+                "ALLOW_HS256=false needs SUPABASE_URL so tokens can be verified via JWKS"
+            )
+        return self
 
     @property
     def invite_links_would_point_at_localhost(self) -> bool:
