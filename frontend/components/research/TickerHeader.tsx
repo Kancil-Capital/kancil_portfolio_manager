@@ -3,6 +3,7 @@
 import { TrendingUp, TrendingDown } from "lucide-react";
 import { ReturnBadge, StatusBadge } from "@/components/ui/Badge";
 import { formatPrice } from "@/lib/formatters";
+import { DownloadWorkbookButton } from "@/components/research/DownloadWorkbookButton";
 import type { TickerDeepDive } from "@/lib/types";
 
 interface Props {
@@ -50,6 +51,7 @@ export function TickerHeader({ data }: Props) {
 
       {/* Right: price + change */}
       <div className="flex items-center gap-3">
+        <DownloadWorkbookButton ticker={ticker} />
         <div className="text-right">
           <div className="flex items-baseline gap-2">
             <span

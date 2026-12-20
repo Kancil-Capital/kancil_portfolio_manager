@@ -3,7 +3,7 @@ import { ApiError } from "@/lib/apiError";
 
 export { ApiError, isForbidden } from "@/lib/apiError";
 
-async function getAuthHeader(): Promise<Record<string, string>> {
+export async function getAuthHeader(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   return token ? { Authorization: `Bearer ${token}` } : {};
