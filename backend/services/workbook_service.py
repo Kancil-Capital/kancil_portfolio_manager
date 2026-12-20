@@ -40,18 +40,27 @@ def build_workbook(fin: Financials, targets: dict[str, float] | None = None) -> 
     dcf = wb["DCF"]
     dcf["B3"] = f"({stmt} in Millions Except Per Share Amounts)"
     dcf["E9"], dcf["F10"] = c.name, c.ticker
-    dcf["F11"] = c.price
+    # DCF works in the statement currency; Multiples!B5 holds the FX rate
+    dcf["F11"] = c.price if stmt == px or c.price is None else (
+        f'=IF(Multiples!B5="",NA(),{c.price}/Multiples!B5)')
     dcf["F12"] = c.shares_outstanding / 1e6 if c.shares_outstanding else None
     dcf["F18"] = fin.years[-1].period_end
     r = LAST_FY
     dcf["F23"] = f"=-{r['cash']}/1000"
     dcf["F25"] = f"={r['total_debt']}/1000"
+    # Ratios over a missing year or a zero show NA instead of #DIV/0!
+    for block in ("G38:I80", "H86:J114", "H124:J125"):
+        for row in dcf[block]:
+            for cell in row:
+                f = cell.value
+                if isinstance(f, str) and f.startswith("=") and "/" in f and f[1] != "'":
+                    cell.value = f'=IFERROR({f[1:]},"NA")'
 
     m = wb.create_sheet("Multiples", wb.sheetnames.index("DCF") + 1)
     for row in [
         [f"{stmt} millions, last fiscal year {fin.years[-1].label}"],
         [],
-        [f"Share price ({px})", "=Share_Price"],
+        [f"Share price ({px})", c.price],
         ["Shares (m)", "=Shares"],
         [f"FX ({px} per 1 {stmt})", 1 if stmt == px else None],
         ["Revenue", f"={r['revenue']}/1000"],
@@ -67,7 +76,8 @@ def build_workbook(fin: Financials, targets: dict[str, float] | None = None) -> 
         m.append(row)
 
     for i, (name, metric, key) in enumerate(MULTIPLES, start=12):
-        ev, equity = f'=IF(N(B{i})*N(C{i})<=0,"NA",B{i}*C{i})', f'=IFERROR(D{i}-B$9,"NA")'
+        ev = f'=IF(N(B{i})*N(C{i})<=0,"NA",B{i}*C{i})'
+        equity = f'=IFERROR(IF(D{i}-B$9>0,D{i}-B$9,"NA"),"NA")'
         if key == "pe":
             ev, equity = f'=IFERROR(E{i}+B$9,"NA")', f'=IF(N(B{i})*N(C{i})<=0,"NA",B{i}*C{i}*B$4)'
         price = f'=IF(B$5="","NA",IFERROR(E{i}/B$4*B$5,"NA"))'
