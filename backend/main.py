@@ -18,6 +18,7 @@ from routers import (
     screener,
     sentiment_search,
     tickers,
+    valuation,
 )
 from workers.scheduler import start_scheduler, stop_scheduler
 
@@ -85,6 +86,7 @@ app.include_router(groups.router)
 app.include_router(overview.router)
 app.include_router(admin.router)
 app.include_router(screener.router)
+app.include_router(valuation.router)
 
 
 @app.get("/api/health")
