@@ -14,21 +14,21 @@ your branch  --PR-->  dev  --one PR at the end of the cycle-->  main  --approve-
 ### During the cycle
 
 1. Branch off an up-to-date `dev`, e.g. `feat/peer-table` or `fix/eps-dates`.
-2. Open a PR into `dev`. GitHub suggests `main` by default, so change the base.
+2. Open a PR into `dev`, which GitHub picks by default.
 3. Get the checks passing and one approval from someone else, then merge. Squashing is fine.
 
 Keep PRs small and review them promptly, so work doesn't pile up at the end of the cycle.
 
 ### Releasing at the end of the cycle
 
-1. After the presentation and clean-up, open one PR from `dev` to `main`. Read its migrations: they all run at once, before the new code is live.
+1. After the presentation and clean-up, open one PR from `dev` to `main` (set the base to `main`). Read its migrations: they all run at once, before the new code is live.
 2. Get one approval, then merge with a **merge commit, not a squash**, so the branches don't drift apart. Avoid 06:00 and 22:00 UTC, when the scheduled jobs run.
 3. Approve the deploy in the Actions tab. If the release has migrations, approve those first.
 4. Tag the merge commit, e.g. `cycle-3`.
 
 ### Urgent fixes mid-cycle
 
-Don't send these through `dev`, which would release everyone's unfinished work too. Branch off `main` as `hotfix/<name>`, open a PR into `main`, and deploy it. Then open a PR from `main` back into `dev` and merge it with a merge commit.
+Don't send these through `dev`, which would release everyone's unfinished work too. Branch off `main` as `hotfix/<name>`, open a PR with the base set to `main`, and deploy it. Then open a PR from `main` back into `dev` and merge it with a merge commit.
 
 Dropping a column takes two releases: stop using it in one, drop it in the next. Otherwise the old code is still running when the column disappears.
 
