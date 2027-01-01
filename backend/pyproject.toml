@@ -39,6 +39,7 @@ dependencies = [
     "lxml>=5.0",
     "pyjwt[crypto]>=2.12.1",
     "scipy>=1.11",
+    "pytickersymbols>=1.17",
 ]
 
 [tool.uv.sources]

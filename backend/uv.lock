@@ -900,6 +900,7 @@ dependencies = [
     { name = "pyjwt", extra = ["crypto"] },
     { name = "python-dateutil" },
     { name = "python-dotenv" },
+    { name = "pytickersymbols" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "scikit-learn" },
@@ -940,6 +941,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.12.1" },
     { name = "python-dateutil", specifier = ">=2.9" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
+    { name = "pytickersymbols", specifier = ">=1.17" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "requests", specifier = ">=2.31" },
     { name = "scikit-learn", specifier = ">=1.5" },
@@ -2098,6 +2100,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/94/01/979e98d542a70714b0cb2b6728ed0b7c46792b695e3eaec3e20711271ca3/python_multipart-0.0.22.tar.gz", hash = "sha256:7340bef99a7e0032613f56dc36027b959fd3b30a787ed62d310e951f7c3a3a58", size = 37612, upload-time = "2026-01-25T10:15:56.219Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1b/d0/397f9626e711ff749a95d96b7af99b9c566a9bb5129b8e4c10fc4d100304/python_multipart-0.0.22-py3-none-any.whl", hash = "sha256:2b2cd894c83d21bf49d702499531c7bafd057d730c201782048f7945d82de155", size = 24579, upload-time = "2026-01-25T10:15:54.811Z" },
+]
+
+[[package]]
+name = "pytickersymbols"
+version = "1.17.10"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "beautifulsoup4" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/51/c0/876cb3a3c228bd9131f8bb9787c94e332c36b3d8ac1f8d9fa39d53ca1378/pytickersymbols-1.17.10.tar.gz", hash = "sha256:128bb5f2b91d0a57046375a1a996586b47f6631dba921498c669993319e6779a", size = 401119, upload-time = "2026-03-09T18:38:46.205Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9f/03/8ccdde11b5b997e4e9dfa4815171e398205eda699c8edc8dfc55f53fc165/pytickersymbols-1.17.10-py3-none-any.whl", hash = "sha256:126ba59039f62fbde99d02b49eb180f0eb7987120aa8daaa25fe4b1c1651eb57", size = 406235, upload-time = "2026-03-09T18:38:44.838Z" },
 ]
 
 [[package]]
