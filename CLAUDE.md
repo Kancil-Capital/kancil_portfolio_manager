@@ -44,7 +44,7 @@ Full guide: `docs/database_workflow.md`. Database `make` targets need Docker.
 
 ## Branches and deployment
 
-Work goes to `dev`; `main` is production, updated once per cycle by merging `dev` into it (PR, merge commit, never squash). PRs into `main` must come from `dev` or `hotfix/*`. Guide: `docs/deployment.md`.
+Branch off `dev` and open PRs into `dev` (no direct pushes; checks and one approval needed). `main` is production, updated once per cycle by one PR from `dev` (merge commit, never squash), then a deploy approved in the Actions tab. PRs into `main` must come from `dev` or `hotfix/*`. Guide: `docs/deployment.md`.
 
 ## Docs
 
