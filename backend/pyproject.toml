@@ -39,11 +39,19 @@ dependencies = [
     "lxml>=5.0",
     "pyjwt[crypto]>=2.12.1",
     "scipy>=1.11",
+    "pytickersymbols>=1.17",
 ]
 
 [tool.uv.sources]
 # spaCy models aren't on PyPI; pin the release wheel matching the spaCy 3.8 line
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+# PyPI's Linux torch brings several GB of NVIDIA packages; CI and the server have no GPU
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [

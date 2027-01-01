@@ -1,0 +1,13 @@
+# SITE_ADDRESS is ":80" until there is a domain (reached over an SSH tunnel), then the
+# domain itself, which makes Caddy fetch and renew an HTTPS certificate.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# The API, including the scrape-stream WebSocket
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

@@ -1,13 +1,13 @@
 name: Checks
 
-# Runs on every PR and on main: lint, test, type-check and build both apps, and make
+# Runs on every PR and on main and dev: lint, test, type-check and build both apps, and make
 # sure the generated API client matches the backend. Same ground as `make check`,
 # plus the database tests (`make db-test`).
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 concurrency:
   group: checks-${{ github.ref }}

@@ -42,6 +42,10 @@ Full guide: `docs/database_workflow.md`. Database `make` targets need Docker.
 - Monospace for all financial figures (prices, returns) to stop column jitter.
 - Dark theme; tokens in `frontend/app/globals.css`.
 
+## Branches and deployment
+
+Work goes to `dev`; `main` is production, updated once per cycle by merging `dev` into it (PR, merge commit, never squash). PRs into `main` must come from `dev` or `hotfix/*`. Guide: `docs/deployment.md`.
+
 ## Docs
 
-`docs/tools_audit.md` (the three original tools), `docs/database_workflow.md`.
+`docs/tools_audit.md` (the three original tools), `docs/database_workflow.md`, `docs/deployment.md`.
