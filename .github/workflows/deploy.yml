@@ -5,9 +5,9 @@ name: Deploy
 # repository variable DEPLOY_ENABLED is "true". Setup: docs/deployment.md
 
 on:
-  workflow_run:
-    workflows: [Checks]
-    types: [completed]
+  # Not workflow_run: that runs as the default branch, and the production environment
+  # only accepts main
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -22,21 +22,44 @@ concurrency:
 permissions: {}
 
 jobs:
-  deploy:
-    name: Deploy to the server
-    # event == push: a fork's PR can also come from a branch called main
+  checks:
+    name: Wait for the checks
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (vars.DEPLOY_ENABLED == 'true' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push')
+      (github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for Checks to pass on this commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions/workflows/checks.yml/runs?head_sha=${{ github.sha }}&event=push&branch=main
+        run: |
+          while true; do
+            result=$(gh api "$RUNS" --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"' || true)
+            echo "Checks: $result"
+            case "$result" in
+              "completed success") exit 0 ;;
+              completed*)
+                echo "::error::Checks did not pass. Re-run them, then re-run this deploy."
+                exit 1 ;;
+            esac
+            sleep 15
+          done
+
+  deploy:
+    name: Deploy to the server
+    needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment: production
     steps:
       # A restart would kill the jobs at 06:00 and 22:00 UTC (workers/scheduler.py)
       - name: Wait out the scheduled jobs
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'push'
         run: |
           while now=$((10#$(date -u +%H) * 60 + 10#$(date -u +%M)))
                 (( (now >= 345 && now < 390) || (now >= 1305 && now < 1350) )); do
@@ -48,7 +71,7 @@ jobs:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           HOST: ${{ secrets.DEPLOY_HOST }}
           HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
-          SHA: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+          SHA: ${{ inputs.sha || github.sha }}
         run: |
           install -m 700 -d ~/.ssh
           (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy)
