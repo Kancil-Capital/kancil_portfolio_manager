@@ -4,6 +4,98 @@
  * Kancil Portfolio Manager API
  * OpenAPI spec version: 0.1.0
  */
+export interface AddGroupTickerRequest {
+  ticker: string;
+}
+
+export type OverviewMemberRole = typeof OverviewMemberRole[keyof typeof OverviewMemberRole];
+
+
+export const OverviewMemberRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface OverviewMember {
+  user_id: string;
+  email: string | null;
+  role: OverviewMemberRole;
+}
+
+export interface AdminGroup {
+  id: string;
+  slug: string;
+  name: string;
+  members: OverviewMember[];
+}
+
+export type AdminUserRole = typeof AdminUserRole[keyof typeof AdminUserRole];
+
+
+export const AdminUserRole = {
+  admin: 'admin',
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export type AdminUserGroupRole = typeof AdminUserGroupRole[keyof typeof AdminUserGroupRole];
+
+
+export const AdminUserGroupRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface AdminUserGroup {
+  id: string;
+  slug: string;
+  name: string;
+  role: AdminUserGroupRole;
+}
+
+export interface AdminUser {
+  user_id: string;
+  email: string | null;
+  role: AdminUserRole;
+  disabled: boolean;
+  invited: boolean;
+  created_at: string | null;
+  last_sign_in_at: string | null;
+  groups: AdminUserGroup[];
+}
+
+/**
+ * ticker: a tracked ticker; sector/region: a model label; other: anything else, including untracked tickers
+ */
+export type ArticleSentimentKind = typeof ArticleSentimentKind[keyof typeof ArticleSentimentKind];
+
+
+export const ArticleSentimentKind = {
+  ticker: 'ticker',
+  sector: 'sector',
+  region: 'region',
+  other: 'other',
+} as const;
+
+export interface ArticleSentiment {
+  affected: string;
+  /** ticker: a tracked ticker; sector/region: a model label; other: anything else, including untracked tickers */
+  kind: ArticleSentimentKind;
+  score: number;
+  confidence: number;
+}
+
+export interface ArticleHit {
+  id: string;
+  title: string;
+  url: string;
+  source: string;
+  timestamp: string;
+  /** The query matches the title, not only the body */
+  title_match: boolean;
+  sentiments: ArticleSentiment[];
+}
+
 export interface ArticleSummary {
   id: string;
   title: string;
@@ -13,6 +105,8 @@ export interface ArticleSummary {
   sentiment: number;
   confidence: number;
 }
+
+export type ArticleWithTickersSentimentByTicker = {[key: string]: number} | null;
 
 export interface ArticleWithTickers {
   id: string;
@@ -24,6 +118,23 @@ export interface ArticleWithTickers {
   confidence: number;
   tickers: string[];
   affected?: string | null;
+  sentiment_by_ticker?: ArticleWithTickersSentimentByTicker;
+}
+
+export type AuditEntryBefore = { [key: string]: unknown } | null;
+
+export type AuditEntryAfter = { [key: string]: unknown } | null;
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  action: string;
+  actor_email: string | null;
+  db_user: string | null;
+  target_email: string | null;
+  group_name: string | null;
+  before: AuditEntryBefore;
+  after: AuditEntryAfter;
 }
 
 export interface CalendarEvent {
@@ -44,11 +155,259 @@ export interface CalendarResponse {
   events: CalendarEvent[];
 }
 
+export type CompanyResultMetrics = {[key: string]: number | null};
+
+export type CompanyResultStage1Status = typeof CompanyResultStage1Status[keyof typeof CompanyResultStage1Status];
+
+
+export const CompanyResultStage1Status = {
+  pass: 'pass',
+  excluded: 'excluded',
+} as const;
+
+export type CompanyResultStage2Status = typeof CompanyResultStage2Status[keyof typeof CompanyResultStage2Status];
+
+
+export const CompanyResultStage2Status = {
+  pass: 'pass',
+  flagged: 'flagged',
+  excluded: 'excluded',
+} as const;
+
+export type FilterResultOutcome = typeof FilterResultOutcome[keyof typeof FilterResultOutcome];
+
+
+export const FilterResultOutcome = {
+  PASS: 'PASS',
+  FAIL: 'FAIL',
+  UNKNOWN: 'UNKNOWN',
+  INFO: 'INFO',
+} as const;
+
+export type FilterResultEffect = typeof FilterResultEffect[keyof typeof FilterResultEffect];
+
+
+export const FilterResultEffect = {
+  exclude: 'exclude',
+  flag: 'flag',
+  none: 'none',
+} as const;
+
+export interface FilterResult {
+  filter_id: string;
+  metric: string;
+  label: string;
+  value: number | null;
+  op: string;
+  threshold: number | [number, number] | null;
+  mode: string;
+  outcome: FilterResultOutcome;
+  effect: FilterResultEffect;
+  reason: string;
+  enabled?: boolean;
+}
+
+export type PathwayResultStatus = typeof PathwayResultStatus[keyof typeof PathwayResultStatus];
+
+
+export const PathwayResultStatus = {
+  member: 'member',
+  not_member: 'not_member',
+  off: 'off',
+} as const;
+
+export interface PathwayResult {
+  id: string;
+  label: string;
+  status: PathwayResultStatus;
+  results: FilterResult[];
+}
+
+export interface CompanyResult {
+  ticker: string;
+  name: string;
+  exchange: string | null;
+  region: string;
+  industry: string | null;
+  metrics: CompanyResultMetrics;
+  stage1: FilterResult[];
+  stage2: FilterResult[];
+  stage1_status: CompanyResultStage1Status;
+  stage2_status: CompanyResultStage2Status;
+  eligible: boolean;
+  pathways: PathwayResult[];
+  shortlisted: boolean;
+}
+
+export interface CreateGroupRequest {
+  /** @pattern ^[a-z0-9][a-z0-9-]{0,39}$ */
+  slug: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+}
+
+export interface CycleBuildStarted {
+  cycle: string;
+  status: string;
+}
+
+export interface DailyMatchCount {
+  /** UTC date, YYYY-MM-DD */
+  date: string;
+  /** Distinct matching articles published that day */
+  count: number;
+}
+
 export interface EarningsHistoryItem {
   date: string;
   eps_surprise: number | null;
   sue: number | null;
   beat: boolean;
+}
+
+export type EligibilityFilterOp = typeof EligibilityFilterOp[keyof typeof EligibilityFilterOp];
+
+
+export const EligibilityFilterOp = {
+  '>=': '>=',
+  '<=': '<=',
+  between: 'between',
+} as const;
+
+export type EligibilityFilterByRegion = {[key: string]: number | [number, number]};
+
+export type EligibilityFilterMode = typeof EligibilityFilterMode[keyof typeof EligibilityFilterMode];
+
+
+export const EligibilityFilterMode = {
+  hard: 'hard',
+  soft: 'soft',
+  desc: 'desc',
+} as const;
+
+export type EligibilityFilterMissing = typeof EligibilityFilterMissing[keyof typeof EligibilityFilterMissing];
+
+
+export const EligibilityFilterMissing = {
+  exclude: 'exclude',
+  flag: 'flag',
+  ignore: 'ignore',
+} as const;
+
+export type EligibilityFilterStage = typeof EligibilityFilterStage[keyof typeof EligibilityFilterStage];
+
+
+export const EligibilityFilterStage = {
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const;
+
+export interface EligibilityFilter {
+  id: string;
+  metric: string;
+  op?: EligibilityFilterOp;
+  threshold?: number | [number, number] | null;
+  by_region?: EligibilityFilterByRegion;
+  mode?: EligibilityFilterMode;
+  missing?: EligibilityFilterMissing;
+  enabled?: boolean;
+  rationale?: string;
+  limitations?: string;
+  stage: EligibilityFilterStage;
+}
+
+export type FilterOp = typeof FilterOp[keyof typeof FilterOp];
+
+
+export const FilterOp = {
+  '>=': '>=',
+  '<=': '<=',
+  between: 'between',
+} as const;
+
+export type FilterByRegion = {[key: string]: number | [number, number]};
+
+export type FilterMode = typeof FilterMode[keyof typeof FilterMode];
+
+
+export const FilterMode = {
+  hard: 'hard',
+  soft: 'soft',
+  desc: 'desc',
+} as const;
+
+export type FilterMissing = typeof FilterMissing[keyof typeof FilterMissing];
+
+
+export const FilterMissing = {
+  exclude: 'exclude',
+  flag: 'flag',
+  ignore: 'ignore',
+} as const;
+
+export interface Filter {
+  id: string;
+  metric: string;
+  op?: FilterOp;
+  threshold?: number | [number, number] | null;
+  by_region?: FilterByRegion;
+  mode?: FilterMode;
+  missing?: FilterMissing;
+  enabled?: boolean;
+  rationale?: string;
+  limitations?: string;
+}
+
+export interface FunnelStep {
+  label: string;
+  count: number;
+}
+
+/**
+ * Shared market data for one ticker, as the group dashboard shows it.
+ */
+export interface TickerSnapshot {
+  price: number | null;
+  change_pct: number | null;
+  sentiment_7d: number | null;
+  next_earnings: string | null;
+  days_to_earnings: number | null;
+}
+
+export interface GroupDashboardTicker {
+  ticker: string;
+  name: string;
+  added_by: string | null;
+  added_by_user_id: string | null;
+  added_at: string;
+  sentiment_ready: boolean;
+  snapshot: TickerSnapshot;
+}
+
+export interface GroupDashboard {
+  tickers: GroupDashboardTicker[];
+  news: ArticleWithTickers[];
+}
+
+/**
+ * A team's id, short name and name: enough to open its page.
+ */
+export interface GroupRef {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+export interface GroupTicker {
+  ticker: string;
+  name: string;
+  added_by: string | null;
+  added_by_user_id: string | null;
+  added_at: string;
+  sentiment_ready: boolean;
 }
 
 export type ValidationErrorCtx = { [key: string]: unknown };
@@ -65,14 +424,179 @@ export interface HTTPValidationError {
   detail?: ValidationError[];
 }
 
+export type InviteUserRequestRole = typeof InviteUserRequestRole[keyof typeof InviteUserRequestRole];
+
+
+export const InviteUserRequestRole = {
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export interface InviteUserRequest {
+  /**
+     * @maxLength 254
+     * @pattern ^[^@\s]+@[^@\s]+\.[^@\s]+$
+     */
+  email: string;
+  role?: InviteUserRequestRole;
+  group_id?: string | null;
+}
+
+export interface InvitedUser {
+  user_id: string;
+}
+
 export interface KeywordCount {
   word: string;
   count: number;
 }
 
+export type KeywordSearchResponseMatchType = typeof KeywordSearchResponseMatchType[keyof typeof KeywordSearchResponseMatchType];
+
+
+export const KeywordSearchResponseMatchType = {
+  theme: 'theme',
+  sector: 'sector',
+} as const;
+
+export interface ThemeTickerRow {
+  ticker: string;
+  name: string;
+  /** Matching articles that name this ticker */
+  match_count: number;
+  /** Mean sentiment for this ticker in matching articles */
+  mean_in_matches: number;
+  /** Mean sentiment for this ticker in its other articles in the window; null when it has none */
+  mean_in_other_news: number | null;
+  other_news_count: number;
+  /** mean_in_matches - mean_in_other_news. Descriptive, not a price signal */
+  gap: number | null;
+  /** Mean confidence of the matching rows */
+  avg_confidence: number;
+  /** Ticker's first scrape hasn't finished (sentiment_ready false) */
+  pending: boolean;
+}
+
+export type RelatedEntityKind = typeof RelatedEntityKind[keyof typeof RelatedEntityKind];
+
+
+export const RelatedEntityKind = {
+  sector: 'sector',
+  region: 'region',
+} as const;
+
+export interface RelatedEntity {
+  /** Model sector or region label, e.g. Technology, China */
+  name: string;
+  kind: RelatedEntityKind;
+  match_count: number;
+  mean: number;
+}
+
+export interface SectorSummary {
+  /** The yfinance sectors searched (tracked_tickers.sector) */
+  sectors: string[];
+  /** The sentiment model's label for this sector; null when it has none */
+  model_label: string | null;
+  /** Articles the model tagged with model_label */
+  article_count: number;
+  mean: number | null;
+}
+
+export interface SectorTickerRow {
+  ticker: string;
+  name: string;
+  mean: number | null;
+  avg_confidence: number | null;
+  article_count: number;
+  /** Mean of the last 7 UTC days (today included) minus mean of the 7 days before; null if either is empty */
+  trend_7d: number | null;
+  /** This ticker's mean minus the mean of the sector's other tickers with data */
+  vs_sector: number | null;
+  pending: boolean;
+}
+
+export interface KeywordSearchResponse {
+  query: string;
+  match_type: KeywordSearchResponseMatchType;
+  /** Window in whole UTC days: today and the days - 1 before */
+  days: number;
+  min_confidence: number;
+  /** Oldest last scrape among sentiment-ready tracked tickers: every ready ticker's news is complete up to here. Null if none has been scraped */
+  last_updated: string | null;
+  /** Distinct matching articles in the window, whatever their confidence. Sector view: articles naming the sector's tickers or its model label */
+  total_matches: number;
+  tickers: ThemeTickerRow[];
+  related: RelatedEntity[];
+  daily: DailyMatchCount[];
+  articles: ArticleHit[];
+  sector: SectorSummary | null;
+  sector_rows: SectorTickerRow[];
+}
+
 export interface LagCorrelation {
+  /** Trading days from the sentiment to the return it is paired with */
   lag: number;
+  /** Pearson r of daily mean sentiment[t] and return[t+lag] */
   correlation: number;
+  /** Number of (sentiment, return) pairs behind the correlation */
+  n: number;
+  /** Two-sided p-value, Bonferroni-adjusted for the number of lags tested */
+  p_value: number;
+  /** Adjusted p-value is below the backend's significance level */
+  significant: boolean;
+}
+
+export type MeRole = typeof MeRole[keyof typeof MeRole];
+
+
+export const MeRole = {
+  admin: 'admin',
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export type MeGroupRole = typeof MeGroupRole[keyof typeof MeGroupRole];
+
+
+export const MeGroupRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface MeGroup {
+  id: string;
+  slug: string;
+  name: string;
+  role: MeGroupRole;
+  permissions: string[];
+}
+
+export interface Me {
+  user_id: string;
+  email: string | null;
+  role: MeRole;
+  groups: MeGroup[];
+  permissions: string[];
+}
+
+export interface MetricDefinition {
+  key: string;
+  label: string;
+  unit: string;
+  factor: string;
+  definition: string;
+  why: string;
+  limitations: string;
+  interpretation: string;
+  false_exclusions: string;
+  /**
+     * @minItems 3
+     * @maxItems 3
+     */
+  slider: [number, number, number];
+  default_op: string;
+  default_threshold: number;
 }
 
 export interface NewsResponse {
@@ -87,6 +611,37 @@ export interface OHLCVPoint {
   low: number;
   close: number;
   volume: number;
+}
+
+export interface OverviewTeam {
+  id: string;
+  slug: string;
+  name: string;
+  members: OverviewMember[];
+  tracked: number;
+  added_this_week: number;
+  last_activity: string | null;
+}
+
+export interface OverviewTicker {
+  ticker: string;
+  name: string;
+  teams: string[];
+  snapshot: TickerSnapshot;
+}
+
+export interface Overview {
+  teams: OverviewTeam[];
+  tickers: OverviewTicker[];
+}
+
+export interface Pathway {
+  id: string;
+  label: string;
+  enabled?: boolean;
+  thesis?: string;
+  risk?: string;
+  conditions: Filter[];
 }
 
 export interface PeadFeatures {
@@ -132,9 +687,78 @@ export interface PriceData {
   technicals: Technicals;
 }
 
+export interface RenameGroupRequest {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+}
+
 export interface ScatterPoint {
   sentiment: number;
   next_day_return: number;
+}
+
+export interface Theme {
+  name: string;
+  /**
+     * @minItems 1
+     * @maxItems 2
+     */
+  sectors: string[];
+}
+
+export type UniverseRegionsItem = typeof UniverseRegionsItem[keyof typeof UniverseRegionsItem];
+
+
+export const UniverseRegionsItem = {
+  us: 'us',
+  gb: 'gb',
+} as const;
+
+export interface Universe {
+  /** @minItems 1 */
+  regions: UniverseRegionsItem[];
+  /** @minItems 1 */
+  exchanges: string[];
+  /**
+     * @minimum 1
+     * @maximum 250
+     */
+  page_size?: number;
+}
+
+export interface ScreenerConfigInput {
+  cycle: string;
+  theme: Theme;
+  universe: Universe;
+  eligibility: EligibilityFilter[];
+  pathways: Pathway[];
+}
+
+export interface ScreenerConfigOutput {
+  cycle: string;
+  theme: Theme;
+  universe: Universe;
+  eligibility: EligibilityFilter[];
+  pathways: Pathway[];
+}
+
+export interface ScreenerDefinitions {
+  config: ScreenerConfigOutput;
+  metrics: MetricDefinition[];
+}
+
+export interface ScreenerRun {
+  cycle: string;
+  theme: string;
+  sectors: string[];
+  regions: string[];
+  scraped_at: string | null;
+  generated_at: string;
+  funnel: FunnelStep[];
+  companies: CompanyResult[];
 }
 
 export interface SentimentDaily {
@@ -155,8 +779,8 @@ export interface SentimentStats {
   neutral_count: number;
   negative_count: number;
   sentiment_ratio: number;
-  best_lag: number;
-  best_lag_correlation: number;
+  best_lag: number | null;
+  best_lag_correlation: number | null;
 }
 
 export interface SentimentData {
@@ -172,6 +796,30 @@ export interface SentimentStatus {
   ready: boolean;
   article_count: number;
   estimated_seconds_remaining: number | null;
+}
+
+export type SetMemberRequestRole = typeof SetMemberRequestRole[keyof typeof SetMemberRequestRole];
+
+
+export const SetMemberRequestRole = {
+  pm: 'pm',
+  analyst: 'analyst',
+} as const;
+
+export interface SetMemberRequest {
+  role: SetMemberRequestRole;
+}
+
+export type SetRoleRequestRole = typeof SetRoleRequestRole[keyof typeof SetRoleRequestRole];
+
+
+export const SetRoleRequestRole = {
+  member: 'member',
+  readonly: 'readonly',
+} as const;
+
+export interface SetRoleRequest {
+  role: SetRoleRequestRole;
 }
 
 export interface TickerDeepDive {
@@ -194,6 +842,7 @@ export interface TrackedTicker {
   status: string;
   last_scraped: string | null;
   sentiment_ready: boolean;
+  can_manage?: boolean;
 }
 
 export type UpdateTickerRequestStatus = typeof UpdateTickerRequestStatus[keyof typeof UpdateTickerRequestStatus];
@@ -244,6 +893,54 @@ limit?: number;
  * @minimum 0
  */
 offset?: number;
+};
+
+export type SearchSentimentKeywordParams = {
+/**
+ * Sector name, or a topic in web-search syntax: "quoted phrase", -exclude, OR
+ * @minLength 1
+ * @maxLength 100
+ */
+q: string;
+/**
+ * Window in whole UTC days, today included
+ */
+days?: SearchSentimentKeywordDays;
+/**
+ * @minimum 0
+ * @maximum 1
+ */
+min_confidence?: number;
+/**
+ * auto: an exact sector name gives the sector view; theme: always search article text
+ */
+mode?: SearchSentimentKeywordMode;
+};
+
+export type SearchSentimentKeywordDays = typeof SearchSentimentKeywordDays[keyof typeof SearchSentimentKeywordDays];
+
+
+export const SearchSentimentKeywordDays = {
+  NUMBER_7: 7,
+  NUMBER_30: 30,
+  NUMBER_90: 90,
+} as const;
+
+export type SearchSentimentKeywordMode = typeof SearchSentimentKeywordMode[keyof typeof SearchSentimentKeywordMode];
+
+
+export const SearchSentimentKeywordMode = {
+  auto: 'auto',
+  theme: 'theme',
+} as const;
+
+export type ListAuditLogParams = {
+/**
+ * @minimum 1
+ * @maximum 500
+ */
+limit?: number;
+before?: number | null;
 };
 
 export type HealthApiHealthGet200 = { [key: string]: unknown };

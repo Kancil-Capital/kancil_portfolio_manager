@@ -12,6 +12,7 @@ Research platform for Kancil Capital: ticker deep-dives (price, news sentiment, 
 | [uv](https://docs.astral.sh/uv/) | Python and backend packages | `brew install uv` |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | Runs the local database | Download and open it |
 | [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) | Local database and migrations | `brew install supabase/tap/supabase` |
+| [libomp](https://openmp.llvm.org/) | OpenMP runtime that XGBoost (earnings-drift model) needs; the backend won't start without it | `brew install libomp` |
 
 Use `bun` and `uv` for everything in this repo, never npm or pip, even if an AI suggests it.
 
@@ -90,7 +91,8 @@ cd ..
 | `make dev` | Run both apps (starts local Supabase too, if the app is using it) |
 | `make install` | Update dependencies after pulling |
 | `make generate` | Regenerate frontend API types after backend changes |
-| `make lint` / `make check` | Lint / lint + type-check + build before pushing |
+| `make lint` / `make check` | Lint / lint + backend tests + type-check + build before pushing |
+| `make test` / `make db-test` | Backend tests (pytest) and frontend unit tests (`bun test`) / database tests (pgTAP); the database ones run against local Supabase (started if needed) |
 | `make db-reset` | Rebuild the local database (after switching branches) |
 | `make db-diff name=…` | Turn local schema changes into a migration |
 | `make db-env` / `make use-prod` | Use the local / production database |
@@ -98,5 +100,6 @@ cd ..
 ## Docs
 
 - [`docs/database_workflow.md`](docs/database_workflow.md): how to change the database schema
+- [`docs/deployment.md`](docs/deployment.md): branches, releases and the production server
 - [`CLAUDE.md`](CLAUDE.md): conventions and gotchas (also read by AI coding tools)
-- [`docs/`](docs/): original design spec, roadmap and UI design language
+- [`docs/tools_audit.md`](docs/tools_audit.md): the three original tools this platform adapts

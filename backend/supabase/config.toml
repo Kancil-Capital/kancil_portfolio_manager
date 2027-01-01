@@ -147,7 +147,10 @@ enabled = true
 # in emails.
 site_url = "http://localhost:3000"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["http://127.0.0.1:3000"]
+# {APP_URL}/set-password is where invite emails land; Supabase falls back to the
+# site URL for any redirect that isn't listed here. Production needs the same
+# entry under Authentication > URL Configuration.
+additional_redirect_urls = ["http://127.0.0.1:3000", "http://localhost:3000/set-password"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
@@ -160,7 +163,9 @@ enable_refresh_token_rotation = true
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
 # Allow/disallow new user signups to your project.
-enable_signup = true
+# Off: accounts are invite-only, matching production. Seeded users, invites and
+# Studio's "Add user" still work.
+enable_signup = false
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
@@ -195,6 +200,8 @@ web3 = 30
 
 [auth.email]
 # Allow/disallow new user signups via email to your project.
+# Keep true: in the CLI this switches the whole email provider, so false would
+# also block password logins. Sign-ups are off via [auth] enable_signup above.
 enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.

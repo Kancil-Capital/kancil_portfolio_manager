@@ -1,0 +1,24 @@
+name: Release source
+
+# main is production: it only takes dev (the end-of-cycle release) or a hotfix/* branch.
+# A required check on main, so a PR opened against it by mistake can't be merged.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  source:
+    name: PR comes from dev or a hotfix
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          HEAD: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [[ "$SAME_REPO" == true && ( "$HEAD" == dev || "$HEAD" == hotfix/* ) ]]; then exit 0; fi
+          echo "::error::PRs into main must come from dev or a hotfix/ branch. Change this PR's base to dev."
+          exit 1

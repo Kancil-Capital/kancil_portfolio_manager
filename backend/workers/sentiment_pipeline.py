@@ -182,7 +182,7 @@ def _run_pipeline(
 
 def run_daily_sentiment_pipeline() -> None:
     """
-    Daily pipeline — runs at 07:00 UTC.
+    Daily pipeline — runs at 22:00 UTC.
     Fetches news for all tracked (non-untracked) tickers + their sector/region keywords.
     """
     log.info("=== Daily sentiment pipeline started ===")

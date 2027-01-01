@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Trash2, CheckCircle, Clock, ExternalLink, ChevronDown } from "lucide-react";
 import { mutate } from "swr";
 
-import { supabase } from "@/lib/supabaseClient";
 import {
   useListTickers,
   getListTickersKey,
@@ -339,14 +338,6 @@ function SkeletonRow() {
 const STATUS_ORDER: Record<string, number> = { held: 0, tracking: 1, new: 1, untracked: 2 };
 
 export default function TickersPage() {
-  const [userEmail, setUserEmail] = useState<string | null>(null);
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) =>
-      setUserEmail(data.user?.email ?? null)
-    );
-  }, []);
-
   const { data: raw, isLoading } = useListTickers();
   const tickers = (raw as { data: TrackedTicker[] } | undefined)?.data ?? [];
 
@@ -459,7 +450,7 @@ export default function TickersPage() {
                 <TickerRow
                   key={t.ticker}
                   ticker={t}
-                  canAct={!!userEmail && userEmail === t.added_by}
+                  canAct={t.can_manage === true}
                   onStatusChange={handleStatusChange}
                   onDeleted={handleDeleted}
                 />

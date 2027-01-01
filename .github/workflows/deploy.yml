@@ -1,0 +1,57 @@
+name: Deploy
+
+# Updates the production server after Checks pass on main, or by hand from the Actions
+# tab (any commit on main, so also for rollbacks). Automatic runs are off until the
+# repository variable DEPLOY_ENABLED is "true". Setup: docs/deployment.md
+
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to deploy (empty = latest main)
+        required: false
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Deploy to the server
+    # event == push: a fork's PR can also come from a branch called main
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (vars.DEPLOY_ENABLED == 'true' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: production
+    steps:
+      # A restart would kill the jobs at 06:00 and 22:00 UTC (workers/scheduler.py)
+      - name: Wait out the scheduled jobs
+        if: github.event_name == 'workflow_run'
+        run: |
+          while now=$((10#$(date -u +%H) * 60 + 10#$(date -u +%M)))
+                (( (now >= 345 && now < 390) || (now >= 1305 && now < 1350) )); do
+            echo "$(date -u +%H:%M) UTC: waiting for the scheduled job to finish"
+            sleep 60
+          done
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          SHA: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy)
+          printf '%s %s\n' "$HOST" "$HOST_KEY" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "deploy@$HOST" "$SHA"

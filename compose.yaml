@@ -1,0 +1,55 @@
+# Production stack. Settings come from .env next to this file (see deploy/env.example)
+# and backend/.env. Guide: docs/deployment.md
+name: kancil
+
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: backend/.env
+    environment:
+      CORS_ORIGINS: '["${SITE_URL:?set SITE_URL in .env}"]'
+      # Left at its default, the backend refuses to send invites (their links would
+      # point at localhost), which is what we want until there is a domain
+      APP_URL: ${APP_URL:-http://localhost:3000}
+    volumes:
+      - ./models:/app/models:ro
+    # Keeps a large sentiment batch from starving the rest of the server
+    mem_limit: 2800m
+    memswap_limit: 6g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+      start_interval: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${SITE_URL:?set SITE_URL in .env}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?set NEXT_PUBLIC_SUPABASE_URL in .env}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?set NEXT_PUBLIC_SUPABASE_ANON_KEY in .env}
+    restart: unless-stopped
+    mem_limit: 512m
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      # Docker bypasses host firewalls, so only Caddy publishes ports, and only on
+      # localhost until BIND_ADDRESS is set to 0.0.0.0
+      - "${BIND_ADDRESS:-127.0.0.1}:80:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
