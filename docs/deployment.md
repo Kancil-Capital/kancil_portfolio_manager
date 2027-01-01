@@ -13,9 +13,22 @@ To release at the end of a cycle:
 2. Merge with a **merge commit, not a squash**, so the branches don't drift apart. Avoid 06:00 and 22:00 UTC, when the scheduled jobs run.
 3. Tag the merge commit, e.g. `cycle-3`.
 
-To fix production mid-cycle, branch off `main`, merge the fix into `main`, then merge `main` back into `dev`.
+To fix production mid-cycle, branch off `main` as `hotfix/<name>`, merge the fix into `main`, then merge `main` back into `dev`.
 
 Dropping a column takes two releases: stop using it in one, drop it in the next. Otherwise the old code is still running when the column disappears.
+
+GitHub enforces this:
+
+| | `dev` | `main` |
+| --- | --- | --- |
+| Direct pushes | Allowed | PR only |
+| PRs can come from | Any branch | `dev` or `hotfix/*` |
+| Merge method | Any | Merge commit |
+| Checks run | On pushes and PRs | On pushes and PRs, and must pass to merge |
+| Migrations | Tested, and a dry run on PRs shows what production would get | Applied to production |
+| Server | Never deployed | Deployed |
+
+Applying migrations and deploying both wait for a reviewer to approve them in the Actions tab (the `production` environment). Approve the migrations first.
 
 ## How a deploy works
 
@@ -65,7 +78,7 @@ Invites are refused in this state, because their links would point at localhost.
 
 1. Create an SSH key for GitHub only. In `/home/deploy/.ssh/authorized_keys`, lock it to the deploy script:
    `command="/opt/kancil/deploy/deploy.sh",restrict ssh-ed25519 AAAA… github-deploy`
-2. Add repository secrets: `DEPLOY_SSH_KEY` (the private key), `DEPLOY_HOST` (the IP) and `DEPLOY_HOST_KEY` (the server's key, `ssh-ed25519 AAAA…`, from `/etc/ssh/ssh_host_ed25519_key.pub`).
+2. Add secrets to the `production` environment, not the repository, so workflows on other branches can't read them: `DEPLOY_SSH_KEY` (the private key), `DEPLOY_HOST` (the IP) and `DEPLOY_HOST_KEY` (the server's key, `ssh-ed25519 AAAA…`, from `/etc/ssh/ssh_host_ed25519_key.pub`).
 3. Set the repository variable `DEPLOY_ENABLED` to `true`.
 
 ## Looking after it
