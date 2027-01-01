@@ -100,5 +100,6 @@ cd ..
 ## Docs
 
 - [`docs/database_workflow.md`](docs/database_workflow.md): how to change the database schema
+- [`docs/deployment.md`](docs/deployment.md): branches, releases and the production server
 - [`CLAUDE.md`](CLAUDE.md): conventions and gotchas (also read by AI coding tools)
 - [`docs/tools_audit.md`](docs/tools_audit.md): the three original tools this platform adapts
