@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
+import main  # noqa: F401  (sets up the app's logging, which silences httpx)
 import services.eps_service as eps
 
 KEY = "TESTKEY-DO-NOT-LOG-123"
@@ -77,5 +78,6 @@ def test_key_not_logged_on_bad_json(av_server, caplog):
 
 
 def test_httpx_request_logging_is_silenced():
-    # httpx logs every request URL (key included) at INFO
-    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+    # httpx logs every request URL (key included) at INFO. Check the level set on the
+    # logger itself: the inherited one depends on how the test run configures logging.
+    assert logging.getLogger("httpx").level == logging.WARNING

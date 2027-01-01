@@ -19,10 +19,6 @@ from db.models import EpsRecord
 
 log = logging.getLogger(__name__)
 
-# httpx logs every request URL at INFO, and Alpha Vantage takes the API key as a
-# query parameter, so those lines would contain the key. Only let warnings through.
-logging.getLogger("httpx").setLevel(logging.WARNING)
-
 CACHE_TTL_DAYS = 90
 AV_BASE_URL = "https://www.alphavantage.co/query"
 
