@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
-import { DM_Sans, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { AuthCacheReset } from "@/components/layout/AuthCacheReset";
 import "./globals.css";
 
-const dmSans = DM_Sans({
+// Stored in the repo: next/font/google downloads them on every build, which fails at random
+const dmSans = localFont({
+  src: "./fonts/DMSans.woff2",
   variable: "--font-dm-sans",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
+  weight: "300 600",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const jetbrainsMono = localFont({
+  src: "./fonts/JetBrainsMono.woff2",
   variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: "400 500",
+  adjustFontFallback: false, // the adjusted fallback is Arial, which isn't monospace
 });
 
 export const metadata: Metadata = {
