@@ -52,7 +52,7 @@ check: lint test ## Lint + backend tests + type-check + production build, before
 # ── Database (local Supabase; needs Docker) ───────────────────────────────────
 
 db-start: ## Start local Supabase if it isn't running (Studio at http://localhost:54323)
-	@$(SUPABASE) status >/dev/null 2>&1 || $(SUPABASE) start >/dev/null
+	@cd $(BACKEND_DIR) && { supabase status >/dev/null 2>&1 || supabase start >/dev/null; }
 	@echo "Local Supabase running. Studio: http://localhost:54323"
 
 db-stop: ## Stop local Supabase

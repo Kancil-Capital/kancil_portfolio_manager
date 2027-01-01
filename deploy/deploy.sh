@@ -29,6 +29,8 @@ main() {
   # Caddy doesn't notice an edited Caddyfile by itself
   docker compose up --detach --force-recreate --no-deps caddy
   docker image prune --force >/dev/null
+  # Each build leaves cache behind; keep enough that unchanged layers still build fast
+  docker builder prune --force --max-used-space 8gb >/dev/null
   echo "Deployed $sha"
 }
 
