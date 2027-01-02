@@ -21,7 +21,8 @@ from screener.metrics import REGISTRY, CompanyData, compute_all
 
 CACHE_TTL = timedelta(hours=6)
 # Annual reports a metric needs; with enough of them, a gap is Yahoo's, not short history
-MIN_REPORTS = {"revenue_cagr_3y": 4, "eps_growth": 2, "operating_margin_change": 2, "fcf_growth": 2}
+MIN_REPORTS = {"revenue_cagr_3y": 4, "eps_growth": 2, "operating_margin_change": 2, "fcf_growth": 2,
+               "rule_of_40": 2}
 
 
 class PathwayResult(BaseModel):

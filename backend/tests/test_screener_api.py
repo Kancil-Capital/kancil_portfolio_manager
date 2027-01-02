@@ -29,7 +29,8 @@ def builds(monkeypatch):
 def test_definitions_include_filters_pathways_and_panel_text():
     body = call("GET", "/api/screener/definitions", "viewer").json()
     config = body["config"]
-    assert config["theme"]["name"] == "Energy" and config["universe"]["regions"] == ["us", "gb"]
+    assert config["theme"]["name"] == load_config().theme.name
+    assert config["universe"]["regions"] == ["us", "gb"]
     assert {p["id"] for p in config["pathways"]} == {"quality", "value", "growth", "turnaround"}
     roic = next(m for m in body["metrics"] if m["key"] == "roic")
     assert roic["unit"] == "pct" and roic["definition"] and roic["false_exclusions"]
@@ -46,7 +47,7 @@ def test_results_run_the_pipeline_for_the_current_config(monkeypatch):
     run = screener.pipeline.run_screen(load_config(), [])
     monkeypatch.setattr(screener.pipeline, "get_results", lambda cfg: run)
     body = call("GET", "/api/screener/results", "analyst").json()
-    assert body["cycle"] == "2026-C1" and body["funnel"][0]["count"] == 0
+    assert body["cycle"] == load_config().cycle and body["funnel"][0]["count"] == 0
 
 
 def test_run_screens_an_edited_config(monkeypatch):
@@ -78,7 +79,7 @@ def test_only_screener_managers_can_build_a_cycle(builds, user, expected):
     assert r.status_code == expected
     calls, done = builds
     if expected == 202:
-        assert done.wait(2) and calls == ["2026-C1"]
+        assert done.wait(2) and calls == [load_config().cycle]
     else:
         assert calls == []
 

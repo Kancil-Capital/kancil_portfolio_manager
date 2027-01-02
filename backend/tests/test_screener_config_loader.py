@@ -28,7 +28,7 @@ def cfg_file(tmp_path):
 
 def test_shipped_config_is_valid():
     cfg = config_loader.load_config()
-    assert cfg.theme.sectors == ["Energy"]
+    assert cfg.theme.sectors == ["Technology"]
     assert cfg.universe.regions == ["us", "gb"]
     assert {p.id for p in cfg.pathways} == {"quality", "value", "growth", "turnaround"}
 
@@ -37,8 +37,8 @@ def test_get_config_caches_until_file_changes(cfg_file):
     first = config_loader.get_config(cfg_file)
     assert config_loader.get_config(cfg_file) is first
 
-    write(cfg_file, GOOD.replace("cycle: 2026-C1", "cycle: 2026-C2"), 2_000_000_000)
-    assert config_loader.get_config(cfg_file).cycle == "2026-C2"
+    write(cfg_file, GOOD.replace("cycle: 2027-C2", "cycle: next"), 2_000_000_000)
+    assert config_loader.get_config(cfg_file).cycle == "next"
 
 
 @pytest.mark.parametrize("bad", [

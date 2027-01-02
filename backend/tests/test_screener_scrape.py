@@ -55,6 +55,23 @@ def test_scrape_listing_builds_snapshot_row(monkeypatch):
     assert row["next_earnings_date"] == "2027-02-01"
 
 
+def test_forward_revenue_growth_reads_next_year_or_none():
+    def estimate(growth):
+        return SimpleNamespace(revenue_estimate=pd.DataFrame({"growth": [0.1, growth]},
+                                                             index=["0y", "+1y"]))
+    assert scrape.forward_revenue_growth(estimate(0.2)) == pytest.approx(0.2)
+    assert scrape.forward_revenue_growth(estimate(np.nan)) is None
+    assert scrape.forward_revenue_growth(SimpleNamespace(revenue_estimate=pd.DataFrame())) is None
+
+
+def test_scrape_listing_keeps_forward_estimates(monkeypatch):
+    monkeypatch.setattr(scrape.market_service, "get_upcoming_earnings", lambda *a, **k: [])
+    t = fake_ticker(info={"forwardEps": 3.0})("X")
+    t.revenue_estimate = pd.DataFrame({"growth": [0.2]}, index=["+1y"])
+    row = scrape.scrape_listing("X", "2026-C1", lambda s: t)
+    assert row["info"] == {"forwardEps": 3.0, "forwardRevenueGrowth": 0.2}
+
+
 def test_scrape_listing_raises_when_yahoo_returns_nothing(monkeypatch):
     monkeypatch.setattr(scrape.market_service, "get_upcoming_earnings", lambda *a, **k: [])
     empty = lambda s: SimpleNamespace(info={}, income_stmt=None,  # noqa: E731

@@ -60,7 +60,7 @@ interest_cover:
 ev_ebitda:
   interpretation: Lower is cheaper. Compare within an industry; midstream trades higher than E&P.
   false_exclusions: Stable, contracted businesses that rarely look cheap.
-  slider: [0, 20, 0.5]
+  slider: [0, 40, 0.5]
   default: {op: "<=", threshold: 6}
 fcf_yield:
   interpretation: Higher means more cash per dollar of market value. One year of FCF is lumpy.
@@ -107,3 +107,33 @@ momentum_12_1:
   false_exclusions: Out-of-favour companies about to recover.
   slider: [-1, 1.5, 0.05]
   default: {op: ">=", threshold: 0}
+net_debt_to_ebitda:
+  interpretation: Lower is safer; negative means more cash than debt. Above about 3x is a warning sign.
+  false_exclusions: Companies that borrowed for an acquisition whose earnings haven't arrived yet.
+  slider: [-3, 6, 0.25]
+  default: {op: "<=", threshold: 1}
+ev_revenue:
+  interpretation: Lower is cheaper. Compare companies with similar margins; software trades higher than hardware.
+  false_exclusions: Fast-growing, high-margin software that justifies a high multiple.
+  slider: [0, 30, 0.5]
+  default: {op: "<=", threshold: 10}
+forward_pe:
+  interpretation: Lower looks cheaper, if the estimates hold. Read with forward growth.
+  false_exclusions: Fast growers early in their profitability, and companies analysts don't cover.
+  slider: [5, 80, 1]
+  default: {op: "<=", threshold: 55}
+forward_revenue_growth:
+  interpretation: Higher means analysts expect faster growth. Well below the 3-year CAGR means growth is slowing.
+  false_exclusions: Smaller companies with few or no analyst estimates.
+  slider: [-0.1, 0.5, 0.01]
+  default: {op: ">=", threshold: 0.15}
+gross_margin:
+  interpretation: Higher suggests more pricing power. Compare within the industry; software runs far above hardware.
+  false_exclusions: Hardware, distribution and IT services firms with good economics on thin margins.
+  slider: [0, 1, 0.05]
+  default: {op: ">=", threshold: 0.4}
+rule_of_40:
+  interpretation: 40 or more means growth and cash generation are well balanced. It doesn't show which one drives it.
+  false_exclusions: Mature, steady companies and firms in a heavy investment year.
+  slider: [-20, 100, 5]
+  default: {op: ">=", threshold: 40}

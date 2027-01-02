@@ -19,13 +19,16 @@ YEARS = ["2025-12-31", "2024-12-31", "2023-12-31", "2022-12-31"]
 def company(ticker, cap=5e9, adv=5e7, listed="2000-01-01", periods=4, fcf=(1.2e9, 1.0e9),
             snapshot=True):
     """A USD company priced so that market cap = cap. Default: quality and value member."""
-    income = [{"Total Revenue": 4e9, "Operating Income": 1.2e9, "EBITDA": 1.5e9,
-               "Net Income": 8e8, "Interest Expense": 1e8, "Tax Rate For Calcs": 0.25}] * periods
+    income = [{"Total Revenue": 4e9, "Gross Profit": 2e9, "Operating Income": 1.2e9,
+               "EBITDA": 1.5e9, "Net Income": 8e8, "Interest Expense": 1e8,
+               "Tax Rate For Calcs": 0.25}] * periods
     balance = [{"Stockholders Equity": 3e9, "Total Debt": 1e9, "Cash And Cash Equivalents": 5e8}]
     cash = [{"Free Cash Flow": f} for f in fcf]
     statements = {k: dict(zip(YEARS, v)) for k, v in
                   (("income", income), ("balance", balance), ("cashflow", cash))}
-    snap = {"ticker": ticker, "info": {"sharesOutstanding": 1e8}, "statements": statements,
+    snap = {"ticker": ticker, "statements": statements,
+            "info": {"sharesOutstanding": 1e8, "forwardEps": cap / 1e8 / 20,
+                     "forwardRevenueGrowth": 0.05},
             "reporting_periods": periods, "scraped_at": "2026-12-01T00:00:00+00:00"}
     row = {"ticker": ticker, "name": ticker, "region": "us", "currency": "USD", "price": cap / 1e8,
            "financial_currency": "USD", "avg_volume_3m": adv / (cap / 1e8),
@@ -123,7 +126,7 @@ def test_load_companies_and_result_cache(monkeypatch):
     monkeypatch.setattr(pipeline.db, "get_screener_snapshots", lambda cycle: [c.snapshot])
     monkeypatch.setattr(pipeline.prices, "get_series_many", lambda t: {})
     monkeypatch.setattr(pipeline.prices, "fx_rates", lambda currencies: {"USD": 1.0})
-    companies, scraped = pipeline.load_companies("2026-C1")
+    companies, scraped = pipeline.load_companies(CONFIG.cycle)
     assert companies[0].snapshot is c.snapshot and scraped == "2026-12-01T00:00:00+00:00"
 
     pipeline.invalidate_cache()
@@ -136,7 +139,7 @@ def test_load_companies_and_result_cache(monkeypatch):
     assert pipeline.get_results(edited) is not first and loads == []  # data reused, new run
 
     pipeline.invalidate_cache()
-    assert pipeline.get_results(CONFIG) is not first and loads == ["2026-C1"]
+    assert pipeline.get_results(CONFIG) is not first and loads == [CONFIG.cycle]
 
 
 def test_every_registered_metric_is_reported_even_if_no_filter_uses_it():
@@ -154,7 +157,7 @@ def test_a_cold_load_does_not_block_a_cached_cycle_and_loads_once(monkeypatch):
             gate.wait(5)
         return [company("A")], None
     monkeypatch.setattr(pipeline, "load_companies", load)
-    pipeline.get_results(CONFIG)  # warm 2026-C1
+    pipeline.get_results(CONFIG)  # warm the shipped cycle
 
     slow = CONFIG.model_copy(update={"cycle": "slow"})
     threads = [threading.Thread(target=pipeline.get_results, args=(slow,)) for _ in range(2)]
@@ -166,5 +169,5 @@ def test_a_cold_load_does_not_block_a_cached_cycle_and_loads_once(monkeypatch):
     gate.set()
     for t in threads:
         t.join(5)
-    assert loads == ["2026-C1", "slow"]  # two requests for "slow", one load
+    assert loads == [CONFIG.cycle, "slow"]  # two requests for "slow", one load
     pipeline.invalidate_cache()

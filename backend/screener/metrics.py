@@ -202,16 +202,43 @@ def interest_cover(d: CompanyData) -> float | None:
     return _ebit(d) / _positive(abs(d.line("income", "Interest Expense") or 0))
 
 
+@metric("net_debt_to_ebitda", "Net debt / EBITDA", "x", "quality",
+        "(Total debt − cash and equivalents) ÷ EBITDA, latest year.",
+        why="Years of operating earnings needed to pay off debt after using cash.",
+        limitations="Negative means net cash. Unknown when EBITDA is negative. Short-term "
+                    "investments are not counted as cash, so cash-rich firms look more indebted.")
+def net_debt_to_ebitda(d: CompanyData) -> float | None:
+    debt = d.line("balance", "Total Debt")
+    cash = d.line("balance", "Cash And Cash Equivalents")
+    if debt is None and cash is None:  # no balance sheet is not the same as no debt
+        return None
+    return ((debt or 0) - (cash or 0)) / _positive(_ebitda(d))
+
+
+def _ebitda(d: CompanyData) -> float | None:
+    return d.line("income", "EBITDA") or d.line("income", "Normalized EBITDA")
+
+
+def _ev_usd(d: CompanyData) -> float:
+    return compute("market_cap_usd", d) + d.fin_usd(d.line("balance", "Total Debt") or 0) \
+        - d.fin_usd(d.line("balance", "Cash And Cash Equivalents") or 0)
+
+
 @metric("ev_ebitda", "EV / EBITDA", "x", "value",
         "(Market cap + total debt − cash) ÷ EBITDA, all in USD.",
         why="Price of the whole business relative to operating earnings.",
         limitations="Negative when EBITDA is negative. In cyclicals EBITDA peaks with "
                     "the cycle, so EV/EBITDA looks lowest at the top.")
 def ev_ebitda(d: CompanyData) -> float | None:
-    ebitda = d.line("income", "EBITDA") or d.line("income", "Normalized EBITDA")
-    ev = compute("market_cap_usd", d) + d.fin_usd(d.line("balance", "Total Debt") or 0) \
-        - d.fin_usd(d.line("balance", "Cash And Cash Equivalents") or 0)
-    return ev / d.fin_usd(ebitda)
+    return _ev_usd(d) / d.fin_usd(_ebitda(d))
+
+
+@metric("ev_revenue", "EV / Revenue", "x", "value",
+        "(Market cap + total debt − cash) ÷ revenue, latest year, all in USD.",
+        why="Values companies whose earnings are negative or depressed by investment.",
+        limitations="Ignores profitability: a low multiple can mean thin margins.")
+def ev_revenue(d: CompanyData) -> float | None:
+    return _ev_usd(d) / _positive(d.fin_usd(d.line("income", "Total Revenue")))
 
 
 @metric("fcf_yield", "FCF yield", "pct", "value",
@@ -236,6 +263,19 @@ def pe(d: CompanyData) -> float | None:
     return compute("market_cap_usd", d) / _positive(d.fin_usd(earnings))
 
 
+@metric("forward_pe", "Forward P / E", "x", "value",
+        "Latest price ÷ analysts' average EPS estimate for next fiscal year.",
+        why="Prices the business on expected earnings rather than last year's.",
+        limitations="Unknown without analyst coverage or when a loss is expected. Estimates "
+                    "are adjusted EPS, often before stock-based pay, and date from the last "
+                    "scrape.")
+def forward_pe(d: CompanyData) -> float | None:
+    # Yahoo gives forward EPS in the trading currency's major unit (GBP for a GBp line)
+    eps = to_usd(d.info.get("forwardEps"), major_currency(d.row.get("currency") or "")[0],
+                 d.rates)
+    return d.price_usd() / _positive(eps)
+
+
 @metric("revenue_cagr_3y", "Revenue CAGR (3Y)", "pct", "growth",
         "Compound annual revenue growth from three years ago to the latest year.",
         limitations="Needs four annual reports; unknown with fewer.")
@@ -244,11 +284,38 @@ def revenue_cagr_3y(d: CompanyData) -> float | None:
     return (d.line("income", "Total Revenue") / start) ** (1 / 3) - 1
 
 
+@metric("forward_revenue_growth", "Forward revenue growth", "pct", "growth",
+        "Analysts' average estimate of next fiscal year's revenue vs this fiscal year's.",
+        why="Shows whether past growth is expected to continue.",
+        limitations="Unknown without analyst coverage. Estimates date from the last scrape.")
+def forward_revenue_growth(d: CompanyData) -> float | None:
+    return d.info.get("forwardRevenueGrowth")
+
+
 @metric("eps_growth", "EPS growth", "pct", "growth",
         "Diluted EPS, latest year vs the year before (net income if EPS is missing).")
 def eps_growth(d: CompanyData) -> float | None:
     line = "Diluted EPS" if d.line("income", "Diluted EPS") is not None else "Net Income"
     return _growth(d.line("income", line), d.line("income", line, 1))
+
+
+@metric("gross_margin", "Gross margin", "pct", "growth",
+        "Gross profit ÷ revenue, latest year.",
+        why="What is left from each sale to fund growth and profit; a sign of pricing power.",
+        limitations="Companies classify cost of sales differently.")
+def gross_margin(d: CompanyData) -> float | None:
+    return d.line("income", "Gross Profit") / _positive(d.line("income", "Total Revenue"))
+
+
+@metric("rule_of_40", "Rule of 40", "num", "growth",
+        "Revenue growth (latest year vs the year before) + free cash flow margin, in "
+        "percentage points: 25% growth and a 15% margin score 40.",
+        why="Shows whether growth and cash generation are balanced.",
+        limitations="Built for software; one acquisition or capex year can swing it.")
+def rule_of_40(d: CompanyData) -> float | None:
+    revenue = _positive(d.line("income", "Total Revenue"))
+    growth = _growth(revenue, _positive(d.line("income", "Total Revenue", 1)))
+    return (growth + d.line("cashflow", "Free Cash Flow") / revenue) * 100
 
 
 @metric("operating_margin", "Operating margin", "pct", "growth",
