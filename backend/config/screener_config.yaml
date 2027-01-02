@@ -8,11 +8,24 @@
 # A pathway shortlists a company when every enabled hard condition passes; a hard
 # condition with no data blocks it under missing: exclude, or flags it under flag.
 # Ratios are fractions: 0.15 means 15%.
+#
+# TECH SECTOR NOTES (2027-C2):
+#   - Tech balance sheets are low-leverage by sector standards, so leverage
+#     gates are tighter than the Energy template (debt/equity <= 0.5,
+#     interest cover >= 10, net debt/EBITDA <= 1.0).
+#   - Growth thresholds are raised and a forward-looking growth metric added;
+#     backward CAGR alone misses decelerating names.
+#   - EV/EBITDA is a poor valuation gate for tech (many high-growth names have
+#     negative or very high EBITDA). It is downgraded to a soft flag and
+#     replaced by EV/Revenue and forward P/E.
+#   - Rule of 40 (revenue growth + FCF margin >= 40) is added as the core
+#     growth-profitability composite for software/SaaS-style businesses.
+#   - Gross margin (>= 40%) is added as the cleanest pricing-power signal.
 
-cycle: 2026-C1
+cycle: 2027-C2
 theme:
-  name: Energy
-  sectors: [Energy]
+  name: Technology
+  sectors: [Technology]
 
 universe:
   regions: [us, gb]
@@ -48,25 +61,39 @@ pathways:
          limitations: "Depressed by recent large investments that have not paid off yet."}
       - {id: roe, metric: roe, threshold: 0.15, mode: soft,
          limitations: "Inflated by leverage and buybacks; read with debt/equity."}
-      - {id: debt_to_equity, metric: debt_to_equity, op: "<=", threshold: 1.0, mode: soft}
-      - {id: interest_cover, metric: interest_cover, threshold: 5, mode: soft}
+      # TECH: tightened from <= 1.0 — tech sector D/E median is ~0.45x
+      - {id: debt_to_equity, metric: debt_to_equity, op: "<=", threshold: 0.5, mode: soft}
+      # TECH: tightened from >= 5 — tech median interest cover is ~65x
+      - {id: interest_cover, metric: interest_cover, threshold: 10, mode: soft,
+         rationale: "Tech balance sheets should carry very little debt service risk."}
+      # TECH: added — cleanest balance-sheet safety check for tech
+      - {id: net_debt_to_ebitda, metric: net_debt_to_ebitda, op: "<=", threshold: 1.0, mode: soft,
+         rationale: "Net debt below 1x EBITDA signals a conservatively financed balance sheet."}
 
   - id: value
     label: Value opportunities
     thesis: The market is too pessimistic about the company's cash flows.
     risk: Value traps
     conditions:
-      # between 0 and 5: a negative EV/EBITDA means negative EBITDA, not cheapness
-      - {id: ev_ebitda, metric: ev_ebitda, op: between, threshold: [0, 5], mode: hard, missing: exclude,
+      # TECH: EV/EBITDA downgraded from hard to soft and range widened — it is
+      # a poor gate for tech where high-growth names have negative/very high EBITDA.
+      - {id: ev_ebitda, metric: ev_ebitda, op: between, threshold: [0, 25], mode: soft, missing: flag,
          rationale: "Cheap relative to operating earnings, before capital structure.",
-         limitations: "In cyclicals EBITDA peaks with the cycle, so it looks cheapest at the top."}
+         limitations: "Weak signal in tech: many high-growth names have negative or very high EBITDA."}
       - {id: fcf_yield, metric: fcf_yield, threshold: 0.10, mode: hard, missing: exclude,
          rationale: "Cash the business generates relative to its price."}
-      - {id: interest_cover, metric: interest_cover, threshold: 3, mode: soft,
+      # TECH: added — meaningful valuation gate for tech
+      - {id: ev_revenue, metric: ev_revenue, op: "<=", threshold: 10, mode: soft,
+         rationale: "Reasonable multiple of sales for a mature tech business.",
+         limitations: "High-growth software can justify higher EV/Revenue; read with growth."}
+      # TECH: added — forward P/E discipline
+      - {id: forward_pe, metric: forward_pe, op: "<=", threshold: 55, mode: soft,
+         rationale: "Forward earnings multiple below the growth-tech ceiling."}
+      - {id: interest_cover, metric: interest_cover, threshold: 10, mode: soft,
          rationale: "Guards against value traps that cannot service their debt."}
       - {id: pb, metric: pb, mode: desc}
       - {id: pe, metric: pe, mode: desc,
-         limitations: "Trailing P/E is lowest at the profit peak in energy; shown only."}
+         limitations: "Trailing P/E is distorted by one-off items and stock-based comp; shown only."}
 
   - id: growth
     label: Growth opportunities
@@ -75,9 +102,24 @@ pathways:
     conditions:
       - {id: revenue_cagr, metric: revenue_cagr_3y, threshold: 0.15, mode: hard, missing: exclude,
          rationale: "Sustained revenue growth over three years.",
-         limitations: "Revenue growth may not turn into free cash flow."}
-      - {id: eps_growth, metric: eps_growth, threshold: 0, mode: soft}
-      - {id: operating_margin, metric: operating_margin, threshold: 0, mode: soft}
+         limitations: "Backward-looking; pair with forward growth to catch deceleration."}
+      # TECH: added — forward-looking growth catches accelerating/decelerating names
+      - {id: forward_revenue_growth, metric: forward_revenue_growth, threshold: 0.15, mode: soft,
+         rationale: "Expected next-year growth confirms the trend is not fading."}
+      # TECH: tightened from >= 0
+      - {id: eps_growth, metric: eps_growth, threshold: 0.10, mode: soft,
+         rationale: "Earnings growth should keep pace with revenue growth."}
+      # TECH: tightened from >= 0
+      - {id: operating_margin, metric: operating_margin, threshold: 0.15, mode: soft,
+         rationale: "Scale effects should show up in operating leverage."}
+      # TECH: added — core pricing-power signal for tech
+      - {id: gross_margin, metric: gross_margin, threshold: 0.40, mode: soft,
+         rationale: "Gross margin above 40% signals pricing power and product differentiation.",
+         limitations: "Hardware and IT services legitimately run lower gross margins."}
+      # TECH: added — Rule of 40 composite (growth + FCF margin)
+      - {id: rule_of_40, metric: rule_of_40, threshold: 40, mode: soft,
+         rationale: "Revenue growth plus FCF margin >= 40 is the standard tech health check.",
+         limitations: "Uses FCF margin rather than EBITDA margin; harder to manipulate."}
 
   - id: turnaround
     label: Turnaround candidates
@@ -85,7 +127,10 @@ pathways:
     risk: Recovery stalls
     conditions:
       - {id: margin_change, metric: operating_margin_change, threshold: 0.03, mode: hard, missing: exclude,
-         rationale: "Operating margin up at least 3 percentage points year on year."}
+         rationale: "Operating margin up at least 3 percentage points year on year.",
+         limitations: "Tech margin recovery can be cyclical; confirm it is not a one-off."}
       - {id: fcf_growth, metric: fcf_growth, threshold: 0.15, mode: hard, missing: exclude,
-         rationale: "Free cash flow up at least 15% year on year."}
-      - {id: interest_cover, metric: interest_cover, threshold: 2, mode: soft}
+         rationale: "Free cash flow up at least 15% year on year.",
+         limitations: "FCF growth in tech can be flattered by working-capital swings."}
+      - {id: interest_cover, metric: interest_cover, threshold: 10, mode: soft,
+         rationale: "Turnarounds must not be financing-constrained."}

@@ -14,8 +14,9 @@ from screener.metrics import CompanyData
 
 YEARS = ["2025-12-31", "2024-12-31", "2023-12-31", "2022-12-31"]
 INCOME = [  # newest first
-    {"Total Revenue": 200.0, "Operating Income": 40.0, "EBIT": 40.0, "EBITDA": 60.0,
-     "Net Income": 25.0, "Interest Expense": 4.0, "Diluted EPS": 2.5, "Tax Rate For Calcs": 0.25},
+    {"Total Revenue": 200.0, "Gross Profit": 120.0, "Operating Income": 40.0, "EBIT": 40.0,
+     "EBITDA": 60.0, "Net Income": 25.0, "Interest Expense": 4.0, "Diluted EPS": 2.5,
+     "Tax Rate For Calcs": 0.25},
     {"Total Revenue": 160.0, "Operating Income": 24.0, "Net Income": 20.0, "Diluted EPS": 2.0},
     {"Total Revenue": 140.0},
     {"Total Revenue": 100.0},
@@ -28,7 +29,8 @@ CASHFLOW = [{"Free Cash Flow": 30.0}, {"Free Cash Flow": 20.0}]
 def snapshot(income=INCOME, balance=BALANCE, cashflow=CASHFLOW):
     def by_year(rows):
         return dict(zip(YEARS, rows))
-    return {"info": {"sharesOutstanding": 10.0}, "reporting_periods": len(income),
+    return {"info": {"sharesOutstanding": 10.0, "forwardEps": 3.0,
+                     "forwardRevenueGrowth": 0.12}, "reporting_periods": len(income),
             "statements": {"income": by_year(income), "balance": by_year(balance),
                            "cashflow": by_year(cashflow)}}
 
@@ -48,6 +50,7 @@ def test_quality_metrics():
     assert m("roe") == pytest.approx(25 / 125)  # average of the last two year ends
     assert m("debt_to_equity") == pytest.approx(0.5)
     assert m("interest_cover") == pytest.approx(10)
+    assert m("net_debt_to_ebitda") == pytest.approx((50 - 30) / 60)
 
 
 def test_value_metrics_use_our_market_cap():
@@ -56,6 +59,8 @@ def test_value_metrics_use_our_market_cap():
     assert m("fcf_yield") == pytest.approx(30 / cap)
     assert m("pb") == pytest.approx(cap / 100)
     assert m("pe") == pytest.approx(cap / 25)
+    assert m("ev_revenue") == pytest.approx((cap + 50 - 30) / 200)
+    assert m("forward_pe") == pytest.approx(30 / 3)
 
 
 def test_usd_reporter_trading_in_pence():
@@ -70,12 +75,31 @@ def test_gbp_reporter_converts_statements():
     assert m("pe", d) == pytest.approx(300 / (25 * 1.25))
 
 
+def test_forward_pe_of_a_pence_line_uses_eps_in_pounds():
+    d = data(currency="GBp", financial="USD", price=2400.0)  # £24 a share, EPS £3
+    assert m("forward_pe", d) == pytest.approx(8)
+
+
+def test_net_cash_is_negative_net_debt():
+    d = data(snapshot(balance=[{"Total Debt": 10.0, "Cash And Cash Equivalents": 70.0}]))
+    assert m("net_debt_to_ebitda", d) == pytest.approx(-1)
+
+
+@pytest.mark.parametrize("info", [{}, {"forwardEps": -1.0}])
+def test_forward_metrics_without_usable_estimates_are_unknown(info):
+    d = data(snapshot() | {"info": {"sharesOutstanding": 10.0, **info}})
+    assert m("forward_pe", d) is None and m("forward_revenue_growth", d) is None
+
+
 def test_growth_and_turnaround_metrics():
     assert m("revenue_cagr_3y") == pytest.approx(2 ** (1 / 3) - 1)
     assert m("eps_growth") == pytest.approx(0.25)
     assert m("operating_margin") == pytest.approx(0.20)
     assert m("operating_margin_change") == pytest.approx(0.20 - 0.15)
     assert m("fcf_growth") == pytest.approx(0.5)
+    assert m("forward_revenue_growth") == pytest.approx(0.12)
+    assert m("gross_margin") == pytest.approx(0.6)
+    assert m("rule_of_40") == pytest.approx(25 + 15)  # 160 -> 200, FCF 30 of 200
 
 
 def test_eps_growth_falls_back_to_net_income():
@@ -91,6 +115,10 @@ def test_eps_growth_falls_back_to_net_income():
     ("debt_to_equity", snapshot(balance=[{"Stockholders Equity": -5.0, "Total Debt": 9.0}])),
     ("interest_cover", snapshot(income=[{**INCOME[0], "Interest Expense": 0.0}])),
     ("pe", snapshot(income=[{**INCOME[0], "Net Income": -1.0}])),
+    ("net_debt_to_ebitda", snapshot(income=[{**INCOME[0], "EBITDA": -20.0}])),
+    ("net_debt_to_ebitda", snapshot(balance=[{}])),
+    ("gross_margin", snapshot(income=[{"Total Revenue": 200.0}])),
+    ("rule_of_40", snapshot(income=INCOME[:1])),  # one report: no growth
     ("fcf_growth", snapshot(cashflow=[{"Free Cash Flow": 5.0}, {"Free Cash Flow": 0.0}])),
 ])
 def test_missing_or_meaningless_inputs_are_unknown(key, snap):

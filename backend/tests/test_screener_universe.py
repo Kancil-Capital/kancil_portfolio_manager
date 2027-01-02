@@ -113,7 +113,7 @@ def test_run_universe_build_stores_rows_but_not_an_empty_result(monkeypatch):
 
     monkeypatch.setattr(universe, "build_universe", lambda cfg: [{"ticker": "XOM"}])
     assert universe.run_universe_build(load_config()) == 1
-    assert stored == [("2026-C1", [{"ticker": "XOM"}])]
+    assert stored == [(load_config().cycle, [{"ticker": "XOM"}])]
 
 
 def universe_row(cycle: str, ticker: str, **extra) -> dict:

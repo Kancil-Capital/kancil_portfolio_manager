@@ -39,7 +39,7 @@ def test_refresh_reported_scrapes_only_due(monkeypatch):
     monkeypatch.setattr(refresh.scrape, "scrape_tickers",
                         lambda tickers, cycle: scraped.append((tickers, cycle)) or len(tickers))
     assert refresh.refresh_reported(load_config(), TODAY) == 1
-    assert scraped == [(["BP.L"], "2026-C1")]
+    assert scraped == [(["BP.L"], load_config().cycle)]
 
 
 def test_refresh_reported_with_nothing_due_scrapes_nothing(monkeypatch):

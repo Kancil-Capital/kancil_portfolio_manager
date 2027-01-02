@@ -25,11 +25,11 @@ log = logging.getLogger(__name__)
 PAUSE_S = 0.5  # between companies, to stay clear of Yahoo's rate limit
 
 INFO_FIELDS = ["sharesOutstanding", "impliedSharesOutstanding", "industry", "country",
-               "currency", "financialCurrency"]
+               "currency", "financialCurrency", "forwardEps"]
 
 STATEMENT_LINES = {
     "income": ("income_stmt", [
-        "Total Revenue", "Operating Income", "EBIT", "EBITDA", "Normalized EBITDA",
+        "Total Revenue", "Gross Profit", "Operating Income", "EBIT", "EBITDA", "Normalized EBITDA",
         "Net Income", "Net Income Common Stockholders", "Interest Expense",
         "Diluted EPS", "Tax Rate For Calcs",
     ]),
@@ -63,6 +63,17 @@ def reporting_periods(statements: dict) -> int:
     return sum("Total Revenue" in v for v in statements.get("income", {}).values())
 
 
+def forward_revenue_growth(t) -> float | None:
+    """Analysts' growth estimate for next fiscal year; None without coverage. A failed
+    request only loses this field, not the company's snapshot."""
+    try:
+        growth = float(t.revenue_estimate.at["+1y", "growth"])
+    except Exception as e:  # no estimates, or Yahoo refused the extra request
+        log.debug(f"No revenue estimate for {getattr(t, 'ticker', '?')}: {e}")
+        return None
+    return growth if math.isfinite(growth) else None
+
+
 def scrape_listing(ticker: str, cycle: str, ticker_factory=yf.Ticker) -> dict:
     """One screener_snapshot row for a listing. Raises if Yahoo returns nothing."""
     t = ticker_factory(ticker)
@@ -74,11 +85,13 @@ def scrape_listing(ticker: str, cycle: str, ticker_factory=yf.Ticker) -> dict:
     if not info and not any(statements.values()):
         raise ValueError(f"no info or statements for {ticker}")
 
+    info = info | {"forwardRevenueGrowth": forward_revenue_growth(t)}
     upcoming = market_service.get_upcoming_earnings([ticker], days_ahead=365)
     return {
         "cycle": cycle,
         "ticker": ticker,
-        "info": {k: info[k] for k in INFO_FIELDS if info.get(k) is not None},
+        "info": {k: info[k] for k in [*INFO_FIELDS, "forwardRevenueGrowth"]
+                 if info.get(k) is not None},
         "statements": statements,
         "reporting_periods": reporting_periods(statements),
         "next_earnings_date": upcoming[0]["earnings_date"] if upcoming else None,
